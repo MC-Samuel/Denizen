@@ -1,17 +1,14 @@
 package com.denizenscript.denizen.scripts.commands.npc;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.NPCTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ListTag;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import net.citizensnpcs.api.event.DespawnReason;
 import net.citizensnpcs.api.trait.trait.Spawned;
 
-import java.util.Collections;
 import java.util.List;
 
 public class DespawnCommand extends AbstractCommand {
@@ -21,6 +18,7 @@ public class DespawnCommand extends AbstractCommand {
         setSyntax("despawn (<npc>|...)");
         setRequiredArguments(0, 1);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -49,32 +47,15 @@ public class DespawnCommand extends AbstractCommand {
     // - despawn <npc>|<player.selected_npc>|<[some_npc]>
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("npcs")
-                    && arg.matchesArgumentList(NPCTag.class)) {
-                scriptEntry.addObject("npcs", arg.asType(ListTag.class).filter(NPCTag.class, scriptEntry));
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-        if (!scriptEntry.hasObject("npcs")) {
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("npcs") @ArgLinear @ArgDefaultNull @ArgSubType(NPCTag.class) List<NPCTag> npcs) {
+        if (npcs == null) {
             if (Utilities.entryHasNPC(scriptEntry)) {
-                scriptEntry.addObject("npcs", Collections.singletonList(Utilities.getEntryNPC(scriptEntry)));
+                npcs = List.of(Utilities.getEntryNPC(scriptEntry));
             }
             else {
-                throw new InvalidArgumentsException("Must specify a valid list of NPCs!");
+                throw new InvalidArgumentsRuntimeException("Must specify a valid list of NPCs!");
             }
-        }
-    }
-
-    @Override
-    public void execute(final ScriptEntry scriptEntry) {
-        List<NPCTag> npcs = (List<NPCTag>) scriptEntry.getObject("npcs");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), db("NPCs", npcs));
         }
         for (NPCTag npc : npcs) {
             if (npc.getCitizen().hasTrait(Spawned.class)) {

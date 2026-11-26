@@ -1,17 +1,16 @@
 package com.denizenscript.denizen.scripts.commands.entity;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.npc.traits.HealthTrait;
 import com.denizenscript.denizen.objects.EntityTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.objects.core.ElementTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
+import org.bukkit.attribute.Attribute;
 
-import java.util.Collections;
 import java.util.List;
 
 public class HealthCommand extends AbstractCommand {
@@ -21,6 +20,7 @@ public class HealthCommand extends AbstractCommand {
         setSyntax("health ({npc}/<entity>|...) [<#>] (state:{true}/false/toggle) (heal)");
         setRequiredArguments(1, 4);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -68,85 +68,46 @@ public class HealthCommand extends AbstractCommand {
     // - health <player.location.find.living_entities.within[10]> 50
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("target")
-                    && arg.matches("player")) {
-                if (!Utilities.entryHasPlayer(scriptEntry)) {
-                    throw new InvalidArgumentsException("No player attached!");
-                }
-                scriptEntry.addObject("target", Collections.singletonList(Utilities.getEntryPlayer(scriptEntry).getDenizenEntity()));
-            }
-            else if (!scriptEntry.hasObject("quantity")
-                    && arg.matchesFloat()) {
-                scriptEntry.addObject("quantity", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("target")
-                    && arg.matchesArgumentList(EntityTag.class)) {
-                scriptEntry.addObject("target", arg.asType(ListTag.class).filter(EntityTag.class, scriptEntry));
-            }
-            else if (!scriptEntry.hasObject("action")
-                    && arg.matchesPrefix("state")) {
-                scriptEntry.addObject("action", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("heal")
-                    && arg.matches("heal")) {
-                scriptEntry.addObject("heal", new ElementTag(true));
+    public enum State {TRUE, FALSE, TOGGLE}
+
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("entities") @ArgLinear @ArgDefaultNull @ArgSubType(EntityTag.class) List<EntityTag> entities,
+                                   @ArgName("amount") @ArgLinear @ArgDefaultNull ElementTag amount,
+                                   @ArgName("state") @ArgPrefixed @ArgDefaultText("true") State state,
+                                   @ArgName("heal") boolean heal) {
+        if (entities == null) {
+            if (Utilities.entryHasNPC(scriptEntry)) {
+                entities = List.of(Utilities.getEntryNPC(scriptEntry).getDenizenEntity());
             }
             else {
-                arg.reportUnhandled();
+                throw new InvalidArgumentsRuntimeException("Missing NPC!");
             }
         }
-        if (!scriptEntry.hasObject("quantity") && !scriptEntry.hasObject("action")) {
-            throw new InvalidArgumentsException("Must specify a quantity!");
-        }
-        if (!scriptEntry.hasObject("target")) {
-            if (!Utilities.entryHasNPC(scriptEntry)) {
-                throw new InvalidArgumentsException("Missing NPC!");
-            }
-            scriptEntry.addObject("target", Collections.singletonList(Utilities.getEntryNPC(scriptEntry).getDenizenEntity()));
-        }
-        scriptEntry.defaultObject("heal", new ElementTag(false));
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ElementTag quantity = scriptEntry.getElement("quantity");
-        ElementTag action = scriptEntry.getElement("action");
-        ElementTag heal = scriptEntry.getElement("heal");
-        List<EntityTag> targets = (List<EntityTag>) scriptEntry.getObject("target");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), quantity, action, heal, db("target", targets));
-        }
-        if (quantity == null && action == null) {
-            Debug.echoError(scriptEntry, "Null quantity!");
-        }
-        if (action == null) {
-            action = new ElementTag(true);
-        }
-        for (EntityTag target : targets) {
+        for (EntityTag target : entities) {
             if (target.isCitizensNPC()) {
-                if (action.asString().equalsIgnoreCase("true")) {
-                    target.getDenizenNPC().getCitizen().addTrait(HealthTrait.class);
-                }
-                else if (action.asString().equalsIgnoreCase("false")) {
-                    target.getDenizenNPC().getCitizen().removeTrait(HealthTrait.class);
-                }
-                else if (target.getDenizenNPC().getCitizen().hasTrait(HealthTrait.class)) {
-                    target.getDenizenNPC().getCitizen().removeTrait(HealthTrait.class);
-                }
-                else {
-                    target.getDenizenNPC().getCitizen().addTrait(HealthTrait.class);
+                switch (state) {
+                    case TRUE -> target.getDenizenNPC().getCitizen().addTrait(HealthTrait.class);
+                    case FALSE -> target.getDenizenNPC().getCitizen().removeTrait(HealthTrait.class);
+                    case TOGGLE -> {
+                        if (target.getDenizenNPC().getCitizen().hasTrait(HealthTrait.class)) {
+                            target.getDenizenNPC().getCitizen().removeTrait(HealthTrait.class);
+                        }
+                        else {
+                            target.getDenizenNPC().getCitizen().addTrait(HealthTrait.class);
+                        }
+                    }
                 }
             }
-            if (quantity != null) {
+        }
+        if (amount != null) {
+            double amountDouble = amount.asDouble();
+            for (EntityTag target : entities) {
                 if (target.isCitizensNPC()) {
                     if (target.getDenizenNPC().getCitizen().hasTrait(HealthTrait.class)) {
                         HealthTrait trait = target.getDenizenNPC().getCitizen().getOrAddTrait(HealthTrait.class);
-                        trait.setMaxhealth(quantity.asInt());
-                        if (heal.asBoolean()) {
-                            trait.setHealth(quantity.asDouble());
+                        trait.setMaxhealth(amount.asInt());
+                        if (heal) {
+                            trait.setHealth(amountDouble);
                         }
                     }
                     else {
@@ -154,9 +115,9 @@ public class HealthCommand extends AbstractCommand {
                     }
                 }
                 else if (target.isLivingEntity()) {
-                    target.getLivingEntity().setMaxHealth(quantity.asDouble());
-                    if (heal.asBoolean()) {
-                        target.getLivingEntity().setHealth(quantity.asDouble());
+                    target.getLivingEntity().getAttribute(Attribute.MAX_HEALTH).setBaseValue(amountDouble);
+                    if (heal) {
+                        target.getLivingEntity().setHealth(amountDouble);
                     }
                 }
                 else {

@@ -296,11 +296,6 @@ public class BukkitImplDeprecations {
     // Safe to remove now.
     public static Warning entityMechanismsFormat = new SlowWarning("entityMechanismsFormat", "Entity script containers previously allowed mechanisms in the script's root, however they should now be under a 'mechanisms' key.");
 
-    // Added 2021/08/30, made very-slow 2022/12/31, made slow 2025/01/15.
-    // 2022-year-end commonality: #23
-    // Safe to remove now.
-    public static Warning takeMoney = new SlowWarning("takeMoney", "Using the 'take' command to take money is deprecated in favor of the 'money' command.");
-
     // Added 2021/03/27, made very-slow 2024/01/02, made slow 2025/01/15.
     // 2022-year-end commonality: #6
     // 2023-year-end commonality: #13
@@ -422,10 +417,6 @@ public class BukkitImplDeprecations {
     // Bump once 1.19 is the minimum supported version, as the change happened on that version.
     public static Warning projectileCollideEvent = new FutureWarning("projectileCollideEvent", "The '<projectile> collides with <entity>' event is deprecated in favor of '<projectile> hits' with the 'entity' switch.");
 
-    // Added 2023/11/16
-    // Safe to remove now.
-    public static Warning takeExperience = new FutureWarning("takeExperience", "Using the 'take' command to take experience is deprecated in favor of the 'experience' command.");
-
     // Added 2024/10/12
     // Good candidate for bumping, as this is a niche feature only on 1.19+ that already had some issues
     public static Warning entityStepHeight = new FutureWarning("entityStepHeight", "'EntityTag.step_height' is deprecated in favor of the step height attribute.");
@@ -493,6 +484,9 @@ public class BukkitImplDeprecations {
 
     // Removed upstream 2025/02/15
     public static Warning chunkRegeneration = new StrongWarning("chunkRegeneration", "'ChunkTag.regenerate' is deprecated: support for chunk regeneration has been removed upstream.");
+
+    // Removed upstream 2023/12/07
+    public static Warning silentLightning = new StrongWarning("silentLightning", "The 'silent' argument in the 'strike' command no longer has any effect: sound has been moved clientside and can no longer be silenced.");
 
     // Removed upstream 2023/10/29 without warning.
     public static Warning npcHologramDirection = new StrongWarning("npcHologramDirection", "NPCTag's 'hologram_direction' is deprecated: it was removed from Citizens. Ask in the Citizens channel on the Discord if you need it.");

@@ -4,16 +4,13 @@ import com.denizenscript.denizen.objects.PlayerTag;
 import com.denizenscript.denizen.tags.BukkitTagContext;
 import com.denizenscript.denizen.utilities.FormattedTextHelper;
 import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.ArgumentHelper;
-import com.denizenscript.denizencore.objects.core.ElementTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
-import com.denizenscript.denizencore.objects.core.ScriptTag;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
+import com.denizenscript.denizencore.objects.ObjectTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.ScriptFormattingContext;
 import com.denizenscript.denizencore.scripts.ScriptRegistry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import com.denizenscript.denizencore.scripts.containers.ScriptContainer;
 import com.denizenscript.denizencore.scripts.containers.core.FormatScriptContainer;
 import com.denizenscript.denizencore.tags.TagManager;
@@ -23,7 +20,6 @@ import net.md_5.bungee.api.ChatMessageType;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Bukkit;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,6 +33,9 @@ public class NarrateCommand extends AbstractCommand {
         setRequiredArguments(1, 5);
         setParseArgs(false);
         isProcedural = true;
+        addRemappedPrefixes("targets", "target", "t");
+        addRemappedPrefixes("format", "f");
+        autoCompile();
     }
 
     // <--[command]
@@ -75,76 +74,43 @@ public class NarrateCommand extends AbstractCommand {
     // - narrate "Hello <player.name>, your secret code is <util.random.duuid>." targets:<server.online_players> per_player
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : ArgumentHelper.interpret(scriptEntry, scriptEntry.getOriginalArguments())) {
-            if (!scriptEntry.hasObject("format")
-                    && arg.matchesPrefix("format", "f")) {
-                String formatStr = TagManager.tag(arg.getValue(), scriptEntry.getContext());
-                FormatScriptContainer format = ScriptRegistry.getScriptContainer(formatStr);
-                if (format == null) {
-                    Debug.echoError("Could not find format script matching '" + formatStr + "'");
-                    return;
-                }
-                scriptEntry.addObject("format", new ScriptTag(format));
-            }
-            else if (!scriptEntry.hasObject("targets")
-                    && arg.matchesPrefix("target", "targets", "t")) {
-                scriptEntry.addObject("targets", ListTag.getListFor(TagManager.tagObject(arg.getValue(), scriptEntry.getContext()), scriptEntry.getContext()).filter(PlayerTag.class, scriptEntry));
-            }
-            else if (!scriptEntry.hasObject("from")
-                    && arg.matchesPrefix("from")) {
-                scriptEntry.addObject("from", TagManager.tagObject(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (!scriptEntry.hasObject("per_player")
-                    && arg.matches("per_player")) {
-                scriptEntry.addObject("per_player", new ElementTag(true));
-            }
-            else if (!scriptEntry.hasObject("text")) {
-                scriptEntry.addObject("text", arg.getRawElement());
-            }
-            else {
-                arg.reportUnhandled();
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("text") @ArgLinear String text,
+                                   @ArgName("targets") @ArgPrefixed @ArgDefaultNull @ArgSubType(PlayerTag.class) List<PlayerTag> targets,
+                                   @ArgName("format") @ArgPrefixed @ArgDefaultNull String format,
+                                   @ArgName("per_player") boolean perPlayer,
+                                   @ArgName("from") @ArgPrefixed @ArgDefaultNull ObjectTag from) {
+        FormatScriptContainer formatScript = null;
+        if (format != null) {
+            formatScript = ScriptRegistry.getScriptContainer(TagManager.tag(format, scriptEntry.getContext()));
+            if (formatScript == null) {
+                throw new InvalidArgumentsRuntimeException("Could not find format script matching '" + formatScript + "'");
             }
         }
-        if (!scriptEntry.hasObject("targets")) {
-            scriptEntry.addObject("targets", (Utilities.entryHasPlayer(scriptEntry) ? Collections.singletonList(Utilities.getEntryPlayer(scriptEntry)) : null));
+        if (targets == null) {
+            if (Utilities.entryHasPlayer(scriptEntry)) {
+                targets = List.of(Utilities.getEntryPlayer(scriptEntry));
+            }
         }
-        if (!scriptEntry.hasObject("text")) {
-            throw new InvalidArgumentsException("Missing any text!");
-        }
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
         if (scriptEntry.getResidingQueue().procedural) {
             Debug.echoError("'Narrate' should not be used in a procedure script. Consider the 'debug' command instead.");
         }
-        List<PlayerTag> targets = (List<PlayerTag>) scriptEntry.getObject("targets");
-        String text = scriptEntry.getElement("text").asString();
-        ScriptTag formatObj = scriptEntry.getObjectTag("format");
-        ElementTag perPlayerObj = scriptEntry.getElement("per_player");
-        ElementTag from = scriptEntry.getElement("from");
-        boolean perPlayer = perPlayerObj != null && perPlayerObj.asBoolean();
         BukkitTagContext context = (BukkitTagContext) scriptEntry.getContext();
         if (!perPlayer || targets == null) {
             text = TagManager.tag(text, context);
         }
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), db("Narrating", text), db("Targets", targets), formatObj, perPlayerObj, from);
-        }
         UUID fromId = null;
         if (from != null) {
-            if (from.asString().startsWith("p@")) {
-                fromId = UUID.fromString(from.asString().substring("p@".length()));
+            if (from.canBeType(PlayerTag.class)) {
+                fromId = from.asType(PlayerTag.class, scriptEntry.getContext()).getUUID();
             }
             else {
-                fromId = UUID.fromString(from.asString());
+                fromId = UUID.fromString(from.toString());
             }
         }
         ScriptFormattingContext formattingContext;
-        if (formatObj != null) {
-            formattingContext = ((FormatScriptContainer) formatObj.getContainer()).getAsFormattingContext();
+        if (formatScript != null) {
+            formattingContext = formatScript.getAsFormattingContext();
         }
         else {
             ScriptContainer scriptContainer = scriptEntry.getScriptContainer();
@@ -155,26 +121,25 @@ public class NarrateCommand extends AbstractCommand {
             return;
         }
         for (PlayerTag player : targets) {
-            if (player != null) {
-                if (!player.isOnline()) {
-                    Debug.echoDebug(scriptEntry, "Player is offline, can't narrate to them. Skipping.");
-                    continue;
-                }
-                String personalText = text;
-                if (perPlayer) {
-                    context.player = player;
-                    personalText = TagManager.tag(personalText, context);
-                }
-                BaseComponent[] component = FormattedTextHelper.parse(formattingContext != null ? formattingContext.format(NARRATE_FORMAT_TYPE, personalText, scriptEntry) : personalText, ChatColor.WHITE);
-                if (fromId == null) {
-                    player.getPlayerEntity().spigot().sendMessage(component);
-                }
-                else {
-                    player.getPlayerEntity().spigot().sendMessage(ChatMessageType.CHAT, fromId, component);
-                }
+            if (player == null) {
+                Debug.echoError("Narrated to non-existent player!?");
+                continue;
+            }
+            if (!player.isOnline()) {
+                Debug.echoDebug(scriptEntry, "Player is offline, can't narrate to them. Skipping.");
+                continue;
+            }
+            String personalText = text;
+            if (perPlayer) {
+                context.player = player;
+                personalText = TagManager.tag(personalText, context);
+            }
+            BaseComponent[] component = FormattedTextHelper.parse(formattingContext != null ? formattingContext.format(NARRATE_FORMAT_TYPE, personalText, scriptEntry) : personalText, ChatColor.WHITE);
+            if (fromId == null) {
+                player.getPlayerEntity().spigot().sendMessage(component);
             }
             else {
-                Debug.echoError("Narrated to non-existent player!?");
+                player.getPlayerEntity().spigot().sendMessage(ChatMessageType.CHAT, fromId, component);
             }
         }
     }

@@ -1,16 +1,17 @@
 package com.denizenscript.denizen.scripts.commands.entity;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
-import com.denizenscript.denizen.utilities.depends.Depends;
 import com.denizenscript.denizen.npc.traits.HungerTrait;
+import com.denizenscript.denizen.objects.EntityTag;
 import com.denizenscript.denizen.objects.NPCTag;
 import com.denizenscript.denizen.objects.PlayerTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizen.utilities.depends.Depends;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.objects.core.ElementTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 
 public class FeedCommand extends AbstractCommand {
 
@@ -19,6 +20,9 @@ public class FeedCommand extends AbstractCommand {
         setSyntax("feed (<entity>) (amount:<#>) (saturation:<#.#>)");
         setRequiredArguments(0, 3);
         isProcedural = false;
+        addRemappedPrefixes("amount", "amt", "quantity", "qty", "a", "q");
+        addRemappedPrefixes("saturation", "sat", "s");
+        autoCompile();
     }
 
     // <--[command]
@@ -61,72 +65,31 @@ public class FeedCommand extends AbstractCommand {
     // - feed <[player]> saturation:0
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (arg.matchesInteger()
-                    && arg.matchesPrefix("amount", "amt", "quantity", "qty", "a", "q")
-                    && !scriptEntry.hasObject("amount")) {
-                scriptEntry.addObject("amount", arg.asElement());
-            }
-            else if (arg.matchesInteger()
-                    && arg.matchesPrefix("saturation", "sat", "s")
-                    && !scriptEntry.hasObject("saturation")) {
-                scriptEntry.addObject("saturation", arg.asElement());
-            }
-            else if (arg.matchesArgumentType(PlayerTag.class)
-                    && !scriptEntry.hasObject("targetplayer")
-                    && !scriptEntry.hasObject("targetnpc")) {
-                scriptEntry.addObject("targetplayer", arg.asType(PlayerTag.class));
-            }
-            else if (Depends.citizens != null && arg.matchesArgumentType(NPCTag.class)
-                    && !scriptEntry.hasObject("targetplayer")
-                    && !scriptEntry.hasObject("targetnpc")) {
-                scriptEntry.addObject("targetnpc", arg.asType(NPCTag.class));
-            }
-
-            // Backwards compatibility
-            else if (arg.matches("npc")
-                    && !scriptEntry.hasObject("targetplayer")
-                    && !scriptEntry.hasObject("targetnpc")
-                    && Utilities.entryHasNPC(scriptEntry)) {
-                scriptEntry.addObject("targetnpc", Utilities.getEntryNPC(scriptEntry));
-            }
-            else if (arg.matches("player")
-                    && !scriptEntry.hasObject("targetplayer")
-                    && !scriptEntry.hasObject("targetnpc")
-                    && Utilities.entryHasPlayer(scriptEntry)) {
-                scriptEntry.addObject("targetplayer", Utilities.getEntryPlayer(scriptEntry));
-            }
-            else {
-                arg.reportUnhandled();
-            }
-
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("entity") @ArgLinear @ArgDefaultNull EntityTag entity,
+                                   @ArgName("amount") @ArgPrefixed @ArgDefaultText("20") ElementTag amount,
+                                   @ArgName("saturation") @ArgPrefixed @ArgDefaultNull ElementTag saturation,
+                                   @ArgName("player") boolean playerArg, // backwards compat
+                                   @ArgName("npc") boolean npcArg) { // backwards compat
+        PlayerTag player = null;
+        NPCTag npc = null;
+        if (entity.canBeType(PlayerTag.class)) {
+            player = entity.asType(PlayerTag.class, scriptEntry.getContext());
         }
-        if (!scriptEntry.hasObject("targetplayer") &&
-                !scriptEntry.hasObject("targetnpc")) {
-            if (Utilities.entryHasPlayer(scriptEntry)) {
-                scriptEntry.addObject("targetplayer", Utilities.getEntryPlayer(scriptEntry));
-            }
-            else if (Utilities.entryHasNPC(scriptEntry)) {
-                scriptEntry.addObject("targetnpc", Utilities.getEntryNPC(scriptEntry));
-            }
-            else {
-                throw new InvalidArgumentsException("Must specify a player!");
-            }
+        else if (Depends.citizens != null && entity.canBeType(NPCTag.class)) {
+            npc = entity.asType(NPCTag.class, scriptEntry.getContext());
         }
-        scriptEntry.defaultObject("amount", new ElementTag(20));
-        scriptEntry.defaultObject("saturation", scriptEntry.getObject("amount"));
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        PlayerTag player = scriptEntry.getObjectTag("targetplayer");
-        NPCTag npc = scriptEntry.getObjectTag("targetnpc");
-        ElementTag amount = scriptEntry.getElement("amount");
-        ElementTag saturation = scriptEntry.getElement("saturation");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), player, npc, amount, saturation);
+        else if (playerArg && Utilities.entryHasPlayer(scriptEntry)) {
+            player = Utilities.getEntryPlayer(scriptEntry);
+        }
+        else if (Depends.citizens != null && npcArg && Utilities.entryHasNPC(scriptEntry)) {
+            npc = Utilities.getEntryNPC(scriptEntry);
+        }
+        else {
+            throw new InvalidArgumentsRuntimeException("Must specify a valid entity!");
+        }
+        if (saturation == null) {
+            saturation = amount;
         }
         if (npc != null) {
             if (!npc.getCitizen().hasTrait(HungerTrait.class)) {

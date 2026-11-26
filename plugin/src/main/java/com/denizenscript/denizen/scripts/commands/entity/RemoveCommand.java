@@ -1,16 +1,14 @@
 package com.denizenscript.denizen.scripts.commands.entity;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
-import com.denizenscript.denizen.utilities.entity.DenizenEntityType;
 import com.denizenscript.denizen.objects.EntityTag;
 import com.denizenscript.denizen.objects.WorldTag;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizen.utilities.entity.DenizenEntityType;
 import com.denizenscript.denizen.utilities.entity.FakeEntity;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 
@@ -23,6 +21,7 @@ public class RemoveCommand extends AbstractCommand {
         setSyntax("remove [<entity>|...] (world:<world>)");
         setRequiredArguments(1, 2);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -63,38 +62,15 @@ public class RemoveCommand extends AbstractCommand {
         tab.add(EntityType.values());
     }
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("entities")
-                    && arg.matchesArgumentList(EntityTag.class)) {
-                EntityTag.allowDespawnedNpcs = true;
-                scriptEntry.addObject("entities", arg.asType(ListTag.class).filter(EntityTag.class, scriptEntry));
-                EntityTag.allowDespawnedNpcs = false;
-            }
-            else if (!scriptEntry.hasObject("world")
-                    && arg.matchesArgumentType(WorldTag.class)) {
-                scriptEntry.addObject("world", arg.asType(WorldTag.class));
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-        if (!scriptEntry.hasObject("entities")) {
-            throw new InvalidArgumentsException("Must specify entity/entities!");
-        }
-        scriptEntry.defaultObject("world", Utilities.entryDefaultWorld(scriptEntry, false));
-    }
-
     public static boolean alwaysWarnOnMassRemove = false;
 
-    @Override
-    public void execute(final ScriptEntry scriptEntry) {
-        List<EntityTag> entities = (List<EntityTag>) scriptEntry.getObject("entities");
-        WorldTag world = scriptEntry.getObjectTag("world");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), world, db("entities", entities));
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("entity") @ArgLinear @ArgSubType(EntityTag.class) List<EntityTag> entities,
+                                   @ArgName("world") @ArgPrefixed @ArgDefaultNull WorldTag world) {
+        if (world == null) {
+            world = Utilities.entryDefaultWorld(scriptEntry, false);
         }
+        EntityTag.allowDespawnedNpcs = true;
         for (EntityTag entity : entities) {
             if (entity.isUnique()) {
                 if (entity.isFake) {
@@ -130,5 +106,6 @@ public class RemoveCommand extends AbstractCommand {
                 }
             }
         }
+        EntityTag.allowDespawnedNpcs = false;
     }
 }

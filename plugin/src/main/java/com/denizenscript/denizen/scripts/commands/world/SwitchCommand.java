@@ -2,17 +2,14 @@ package com.denizenscript.denizen.scripts.commands.world;
 
 import com.denizenscript.denizen.Denizen;
 import com.denizenscript.denizen.nms.NMSHandler;
+import com.denizenscript.denizen.objects.LocationTag;
 import com.denizenscript.denizen.objects.MaterialTag;
 import com.denizenscript.denizen.objects.properties.material.MaterialSwitchable;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
-import com.denizenscript.denizen.objects.LocationTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.*;
 import com.denizenscript.denizencore.objects.core.DurationTag;
-import com.denizenscript.denizencore.objects.core.ElementTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -23,6 +20,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.TrapDoor;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class SwitchCommand extends AbstractCommand {
@@ -32,6 +30,7 @@ public class SwitchCommand extends AbstractCommand {
         setSyntax("switch [<location>|...] (state:{toggle}/on/off) (duration:<value>) (no_physics)");
         setRequiredArguments(1, 4);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -82,58 +81,22 @@ public class SwitchCommand extends AbstractCommand {
     //
     // -->
 
-    private enum SwitchState {ON, OFF, TOGGLE}
+    public enum State {ON, OFF, TOGGLE}
 
-    private Map<Location, Integer> taskMap = new HashMap<>(32);
+    public static Map<Location, Integer> taskMap = new HashMap<>(32);
 
     @Override
     public void addCustomTabCompletions(TabCompletionsBuilder tab) {
         tab.addNotesOfType(LocationTag.class);
     }
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("no_physics") &&
-                    arg.matches("no_physics")) {
-                scriptEntry.addObject("no_physics", new ElementTag(true));
-            }
-            else if (!scriptEntry.hasObject("locations") &&
-                    arg.matchesArgumentList(LocationTag.class)) {
-                scriptEntry.addObject("locations", arg.asType(ListTag.class));
-            }
-            else if (!scriptEntry.hasObject("duration") &&
-                    arg.matchesArgumentType(DurationTag.class)) {
-                scriptEntry.addObject("duration", arg.asType(DurationTag.class));
-            }
-            else if (!scriptEntry.hasObject("state") &&
-                    arg.matchesEnum(SwitchState.class)) {
-                scriptEntry.addObject("switchstate", new ElementTag(arg.getValue().toUpperCase()));
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-        if (!scriptEntry.hasObject("locations")) {
-            throw new InvalidArgumentsException("Must specify a location!");
-        }
-        scriptEntry.defaultObject("duration", new DurationTag(0));
-        scriptEntry.defaultObject("switchstate", new ElementTag("TOGGLE"));
-    }
-
-    @Override
-    public void execute(final ScriptEntry scriptEntry) {
-        final ListTag interactLocations = scriptEntry.getObjectTag("locations");
-        DurationTag duration = scriptEntry.getObjectTag("duration");
-        final SwitchState switchState = SwitchState.valueOf(scriptEntry.getElement("switchstate").asString());
-        ElementTag noPhysics = scriptEntry.getElement("no_physics");
-        // Switch the Block
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), interactLocations, duration, noPhysics, db("switchstate", switchState.name()));
-        }
-        final boolean physics = noPhysics == null || !noPhysics.asBoolean();
-        for (final LocationTag interactLocation : interactLocations.filter(LocationTag.class, scriptEntry)) {
-            switchBlock(scriptEntry, interactLocation, switchState, physics);
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("location") @ArgLinear @ArgSubType(LocationTag.class) List<LocationTag> locations,
+                                   @ArgName("state") @ArgPrefixed @ArgDefaultText("toggle") State state,
+                                   @ArgName("duration") @ArgPrefixed @ArgDefaultText("0s") DurationTag duration,
+                                   @ArgName("no_physics") boolean no_physics) {
+        for (final LocationTag interactLocation : locations) {
+            switchBlock(scriptEntry, interactLocation, state, !no_physics);
             // If duration set, schedule a delayed task.
             if (duration.getTicks() > 0) {
                 // If this block already had a delayed task, cancel it.
@@ -146,7 +109,7 @@ public class SwitchCommand extends AbstractCommand {
                 }
                 Debug.echoDebug(scriptEntry, "Setting delayed task 'SWITCH' for " + interactLocation.identify());
                 // Store new delayed task ID, for checking against, then schedule new delayed task.
-                taskMap.put(interactLocation, Bukkit.getScheduler().scheduleSyncDelayedTask(Denizen.getInstance(), () -> switchBlock(scriptEntry, interactLocation, SwitchState.TOGGLE, physics), duration.getTicks()));
+                taskMap.put(interactLocation, Bukkit.getScheduler().scheduleSyncDelayedTask(Denizen.getInstance(), () -> switchBlock(scriptEntry, interactLocation, State.TOGGLE, !no_physics), duration.getTicks()));
             }
         }
     }
@@ -160,7 +123,7 @@ public class SwitchCommand extends AbstractCommand {
     }
 
     // Break off this portion of the code from execute() so it can be used in both execute and the delayed runnable
-    public void switchBlock(ScriptEntry scriptEntry, Location interactLocation, SwitchState switchState, boolean physics) {
+    public static void switchBlock(ScriptEntry scriptEntry, Location interactLocation, State state, boolean physics) {
         Block block = interactLocation.getBlock();
         BlockData data1 = block.getBlockData();
         MaterialTag materialTag = new MaterialTag(data1);
@@ -174,7 +137,7 @@ public class SwitchCommand extends AbstractCommand {
             return;
         }
         boolean currentState = switchable.getState();
-        if ((switchState.equals(SwitchState.ON) && !currentState) || (switchState.equals(SwitchState.OFF) && currentState) || switchState.equals(SwitchState.TOGGLE)) {
+        if ((state.equals(State.ON) && !currentState) || (state.equals(State.OFF) && currentState) || state.equals(State.TOGGLE)) {
             switchable.setState(!currentState);
             if (physics) {
                 block.setBlockData(switchable.material.getModernData());

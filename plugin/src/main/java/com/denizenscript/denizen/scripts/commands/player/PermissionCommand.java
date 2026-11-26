@@ -1,14 +1,13 @@
 package com.denizenscript.denizen.scripts.commands.player;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
-import com.denizenscript.denizen.utilities.depends.Depends;
 import com.denizenscript.denizen.objects.WorldTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ElementTag;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizen.utilities.depends.Depends;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 
@@ -19,6 +18,7 @@ public class PermissionCommand extends AbstractCommand {
         setSyntax("permission [add/remove] [permission] (group:<name>) (<world>)");
         setRequiredArguments(2, 4);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -60,92 +60,59 @@ public class PermissionCommand extends AbstractCommand {
     // - permission remove bukkit.version group:Members Creative
     // -->
 
-    private enum Action {ADD, REMOVE}
+    public enum Action {ADD, REMOVE}
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("action") @ArgLinear Action action,
+                                   @ArgName("permission") @ArgLinear String permission,
+                                   @ArgName("group") @ArgPrefixed @ArgDefaultNull String group,
+                                   @ArgName("world") @ArgLinear @ArgDefaultNull WorldTag world) {
         if (Depends.permissions == null) {
-            throw new InvalidArgumentsException("Permissions not linked - is Vault improperly installed, or is there no permissions plugin?");
+            throw new InvalidArgumentsRuntimeException("Permissions not linked - is Vault improperly installed, or is there no permissions plugin?");
         }
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("action")
-                    && arg.matchesEnum(Action.class)) {
-                scriptEntry.addObject("action", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("group")
-                    && arg.matchesPrefix("group")) {
-                scriptEntry.addObject("group", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("world")
-                    && arg.matchesArgumentType(WorldTag.class)) {
-                scriptEntry.addObject("world", arg.asType(WorldTag.class));
-            }
-            else if (!scriptEntry.hasObject("permission")) {
-                scriptEntry.addObject("permission", arg.asElement());
-            }
+        if (group != null && (!Utilities.entryHasPlayer(scriptEntry) || !Utilities.getEntryPlayer(scriptEntry).isValid())) {
+            throw new InvalidArgumentsRuntimeException("Must have player context or a valid group!");
         }
-        if (!scriptEntry.hasObject("group") && (!Utilities.entryHasPlayer(scriptEntry) || !Utilities.getEntryPlayer(scriptEntry).isValid())) {
-            throw new InvalidArgumentsException("Must have player context or a valid group!");
-        }
-        if (!scriptEntry.hasObject("action")) {
-            throw new InvalidArgumentsException("Must specify a valid action!");
-        }
-        if (!scriptEntry.hasObject("permission")) {
-            throw new InvalidArgumentsException("Must specify a permission!");
-        }
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ElementTag action = scriptEntry.getElement("action");
-        ElementTag permission = scriptEntry.getElement("permission");
-        ElementTag group = scriptEntry.getElement("group");
-        WorldTag world = scriptEntry.getObjectTag("world");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), action, permission, group, world);
-        }
-        World bukkitWorld = null;
-        if (world != null) {
-            bukkitWorld = world.getWorld();
-        }
+        World bukkitWorld = world != null ? world.getWorld() : null;
+        String worldName = bukkitWorld != null ? bukkitWorld.getName() : null;
         OfflinePlayer player = Utilities.entryHasPlayer(scriptEntry) ? Utilities.getEntryPlayer(scriptEntry).getOfflinePlayer() : null;
-        switch (Action.valueOf(action.asString().toUpperCase())) {
-            case ADD:
+        switch (action) {
+            case ADD -> {
                 if (group != null) {
-                    if (Depends.permissions.groupHas(bukkitWorld, group.asString(), permission.asString())) {
+                    if (Depends.permissions.groupHas(bukkitWorld, group, permission)) {
                         Debug.echoDebug(scriptEntry, "Group " + group + " already has permission " + permission);
                     }
                     else {
-                        Depends.permissions.groupAdd(bukkitWorld, group.asString(), permission.asString());
+                        Depends.permissions.groupAdd(bukkitWorld, group, permission);
                     }
                 }
                 else {
-                    if (Depends.permissions.playerHas(bukkitWorld == null ? null : bukkitWorld.getName(), player, permission.asString())) {
+                    if (Depends.permissions.playerHas(worldName, player, permission)) {
                         Debug.echoDebug(scriptEntry, "Player " + player.getName() + " already has permission " + permission);
                     }
                     else {
-                        Depends.permissions.playerAdd(bukkitWorld == null ? null : bukkitWorld.getName(), player, permission.asString());
+                        Depends.permissions.playerAdd(worldName, player, permission);
                     }
                 }
-                break;
-            case REMOVE:
+            }
+            case REMOVE -> {
                 if (group != null) {
-                    if (!Depends.permissions.groupHas(bukkitWorld, group.asString(), permission.asString())) {
+                    if (!Depends.permissions.groupHas(bukkitWorld, group, permission)) {
                         Debug.echoDebug(scriptEntry, "Group " + group + " does not have access to permission " + permission);
                     }
                     else {
-                        Depends.permissions.groupRemove(bukkitWorld, group.asString(), permission.asString());
+                        Depends.permissions.groupRemove(bukkitWorld, group, permission);
                     }
                 }
                 else {
-                    if (!Depends.permissions.playerHas(bukkitWorld == null ? null : bukkitWorld.getName(), player, permission.asString())) {
+                    if (!Depends.permissions.playerHas(worldName, player, permission)) {
                         Debug.echoDebug(scriptEntry, "Player " + player.getName() + " does not have access to permission " + permission);
                     }
                     else {
-                        Depends.permissions.playerRemove(bukkitWorld == null ? null : bukkitWorld.getName(), player, permission.asString());
+                        Depends.permissions.playerRemove(worldName, player, permission);
                     }
                 }
-                break;
+            }
         }
     }
 }

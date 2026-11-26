@@ -1,19 +1,19 @@
 package com.denizenscript.denizen.scripts.commands.player;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.EntityTag;
 import com.denizenscript.denizen.objects.MaterialTag;
 import com.denizenscript.denizen.objects.PlayerTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ElementTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
+import com.denizenscript.denizencore.objects.ObjectTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import org.bukkit.Material;
 import org.bukkit.Statistic;
 import org.bukkit.entity.EntityType;
+
+import java.util.List;
 
 public class StatisticCommand extends AbstractCommand {
 
@@ -22,6 +22,8 @@ public class StatisticCommand extends AbstractCommand {
         setSyntax("statistic [<statistic>] [add/take/set] (<#>) (qualifier:<material>/<entity>)");
         setRequiredArguments(2, 4);
         isProcedural = false;
+        addRemappedPrefixes("qualifier", "q");
+        autoCompile();
     }
 
     // <--[command]
@@ -60,147 +62,94 @@ public class StatisticCommand extends AbstractCommand {
     //
     // -->
 
-    private enum Action {ADD, TAKE, SET}
+    public enum Action {ADD, TAKE, SET}
 
     @Override
     public void addCustomTabCompletions(TabCompletionsBuilder tab) {
         tab.add(Statistic.values());
     }
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        boolean specified_players = false;
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("action")
-                    && arg.matchesEnum(Action.class)) {
-                scriptEntry.addObject("action", arg.asElement());
-            }
-            else if (arg.matchesPrefix("players")
-                    && !scriptEntry.hasObject("players")
-                    && arg.matchesArgumentList(PlayerTag.class)) {
-                scriptEntry.addObject("players", arg.asType(ListTag.class));
-                specified_players = true;
-            }
-            else if (!scriptEntry.hasObject("statistic")
-                    && arg.matchesEnum(Statistic.class)) {
-                scriptEntry.addObject("statistic", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("amount")
-                    && arg.matchesInteger()) {
-                scriptEntry.addObject("amount", arg.asElement());
-            }
-            else if (arg.matchesPrefix("qualifier", "q")
-                    && !scriptEntry.hasObject("material")
-                    && !scriptEntry.hasObject("entity")) {
-                if (arg.matchesArgumentType(MaterialTag.class)) {
-                    scriptEntry.addObject("material", arg.asType(MaterialTag.class));
-                }
-                else if (arg.matchesArgumentType(EntityTag.class)) {
-                    scriptEntry.addObject("entity", arg.asType(EntityTag.class));
-                }
-            }
-        }
-        if (!scriptEntry.hasObject("action")) {
-            throw new InvalidArgumentsException("Must specify a valid action!");
-        }
-        if (!scriptEntry.hasObject("statistic")) {
-            throw new InvalidArgumentsException("Must specify a valid Statistic!");
-        }
-        if (!scriptEntry.hasObject("amount")) {
-            scriptEntry.addObject("amount", new ElementTag(1));
-        }
-        Statistic.Type type = Statistic.valueOf(scriptEntry.getElement("statistic").asString().toUpperCase()).getType();
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("statistic") @ArgLinear Statistic statistic,
+                                   @ArgName("action") @ArgLinear Action action,
+                                   @ArgName("amount") @ArgLinear @ArgDefaultText("1") int amount,
+                                   @ArgName("qualifier") @ArgPrefixed @ArgDefaultNull ObjectTag qualifier,
+                                   @ArgName("players") @ArgPrefixed @ArgDefaultNull @ArgSubType(PlayerTag.class) List<PlayerTag> players) {
+        Statistic.Type type = statistic.getType();
         if (type != Statistic.Type.UNTYPED) {
-            if ((type == Statistic.Type.BLOCK || type == Statistic.Type.ITEM) && !scriptEntry.hasObject("material")) {
-                throw new InvalidArgumentsException("Must specify a valid " + type.name() + " MATERIAL!");
+            if ((type == Statistic.Type.BLOCK || type == Statistic.Type.ITEM) && (qualifier == null || !qualifier.canBeType(MaterialTag.class))) {
+                throw new InvalidArgumentsRuntimeException("Must specify a valid " + type.name() + " MATERIAL!");
             }
-            else if (type == Statistic.Type.ENTITY && !scriptEntry.hasObject("entity")) {
-                throw new InvalidArgumentsException("Must specify a valid ENTITY!");
+            else if (type == Statistic.Type.ENTITY && (qualifier == null || !qualifier.canBeType(EntityTag.class))) {
+                throw new InvalidArgumentsRuntimeException("Must specify a valid ENTITY!");
             }
         }
-        if (!scriptEntry.hasObject("players") && Utilities.entryHasPlayer(scriptEntry) && !specified_players) {
-            scriptEntry.addObject("players", new ListTag(Utilities.getEntryPlayer(scriptEntry)));
+        if (players == null) {
+            if (!Utilities.entryHasPlayer(scriptEntry)) {
+                throw new InvalidArgumentsRuntimeException("Must specify valid players!");
+            }
+            players = List.of(Utilities.getEntryPlayer(scriptEntry));
         }
-        if (!scriptEntry.hasObject("players")) {
-            throw new InvalidArgumentsException("Must specify valid players!");
-        }
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ElementTag action = scriptEntry.getElement("action");
-        ListTag players = scriptEntry.getObjectTag("players");
-        ElementTag statistic = scriptEntry.getElement("statistic");
-        ElementTag amount = scriptEntry.getElement("amount");
-        MaterialTag material = scriptEntry.getObjectTag("material");
-        EntityTag entity = scriptEntry.getObjectTag("entity");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), action, statistic, amount, players, material, entity);
-        }
-        Action act = Action.valueOf(action.asString().toUpperCase());
-        Statistic stat = Statistic.valueOf(statistic.asString().toUpperCase());
-        int amt = amount.asInt();
-        switch (stat.getType()) {
-            case BLOCK:
-            case ITEM:
-                Material mat = material.getMaterial();
-                switch (act) {
-                    case ADD:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.incrementStatistic(stat, mat, amt);
+        switch (type) {
+            case BLOCK, ITEM -> {
+                Material mat = qualifier.asType(MaterialTag.class, scriptEntry.getContext()).getMaterial();
+                switch (action) {
+                    case ADD -> {
+                        for (PlayerTag player : players) {
+                            player.incrementStatistic(statistic, mat, amount);
                         }
-                        break;
-                    case TAKE:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.decrementStatistic(stat, mat, amt);
+                    }
+                    case TAKE -> {
+                        for (PlayerTag player : players) {
+                            player.decrementStatistic(statistic, mat, amount);
                         }
-                        break;
-                    case SET:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.setStatistic(stat, mat, amt);
+                    }
+                    case SET -> {
+                        for (PlayerTag player : players) {
+                            player.setStatistic(statistic, mat, amount);
                         }
-                        break;
+                    }
                 }
-                break;
-            case ENTITY:
-                EntityType ent = entity.getBukkitEntityType();
-                switch (act) {
-                    case ADD:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.incrementStatistic(stat, ent, amt);
+            }
+            case ENTITY -> {
+                EntityType ent = qualifier.asType(EntityTag.class, scriptEntry.getContext()).getBukkitEntityType();
+                switch (action) {
+                    case ADD -> {
+                        for (PlayerTag player : players) {
+                            player.incrementStatistic(statistic, ent, amount);
                         }
-                        break;
-                    case TAKE:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.decrementStatistic(stat, ent, amt);
+                    }
+                    case TAKE -> {
+                        for (PlayerTag player : players) {
+                            player.decrementStatistic(statistic, ent, amount);
                         }
-                        break;
-                    case SET:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.setStatistic(stat, ent, amt);
+                    }
+                    case SET -> {
+                        for (PlayerTag player : players) {
+                            player.setStatistic(statistic, ent, amount);
                         }
-                        break;
+                    }
                 }
-                break;
-            case UNTYPED:
-                switch (act) {
-                    case ADD:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.incrementStatistic(stat, amt);
+            }
+            case UNTYPED -> {
+                switch (action) {
+                    case ADD -> {
+                        for (PlayerTag player : players) {
+                            player.incrementStatistic(statistic, amount);
                         }
-                        break;
-                    case TAKE:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.decrementStatistic(stat, amt);
+                    }
+                    case TAKE -> {
+                        for (PlayerTag player : players) {
+                            player.decrementStatistic(statistic, amount);
                         }
-                        break;
-                    case SET:
-                        for (PlayerTag player : players.filter(PlayerTag.class, scriptEntry)) {
-                            player.setStatistic(stat, amt);
+                    }
+                    case SET -> {
+                        for (PlayerTag player : players) {
+                            player.setStatistic(statistic, amount);
                         }
-                        break;
+                    }
                 }
-                break;
+            }
         }
     }
 }

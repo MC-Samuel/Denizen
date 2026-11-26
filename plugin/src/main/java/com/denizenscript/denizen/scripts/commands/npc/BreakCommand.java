@@ -1,18 +1,17 @@
 package com.denizenscript.denizen.scripts.commands.npc;
 
 import com.denizenscript.denizen.Denizen;
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.LocationTag;
 import com.denizenscript.denizen.objects.MaterialTag;
 import com.denizenscript.denizen.objects.NPCTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ElementTag;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.objects.ObjectTag;
+import com.denizenscript.denizencore.objects.core.ElementTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
 import com.denizenscript.denizencore.scripts.commands.Holdable;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import net.citizensnpcs.api.ai.tree.BehaviorStatus;
 import net.citizensnpcs.api.npc.BlockBreaker;
 import org.bukkit.Bukkit;
@@ -26,6 +25,7 @@ public class BreakCommand extends AbstractCommand implements Holdable {
         setSyntax("break [<location>] (<npc>) (radius:<#.#>)");
         setRequiredArguments(1, 3);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -62,47 +62,6 @@ public class BreakCommand extends AbstractCommand implements Holdable {
     // - ~break <context.location> <[some_npc]> radius:5
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-
-        for (Argument arg : scriptEntry) {
-
-            if (!scriptEntry.hasObject("location")
-                    && arg.matchesArgumentType(LocationTag.class)) {
-                scriptEntry.addObject("location", arg.asType(LocationTag.class));
-            }
-            else if (!scriptEntry.hasObject("npc")
-                    && arg.matchesArgumentType(NPCTag.class)) {
-                scriptEntry.addObject("npc", arg.asType(NPCTag.class));
-            }
-            else if (!scriptEntry.hasObject("radius")
-                    && arg.matchesFloat()) {
-                scriptEntry.addObject("radius", arg.asElement());
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-
-        // Make sure location and entity were fulfilled
-        if (!scriptEntry.hasObject("location")) {
-            throw new InvalidArgumentsException("Must specify a location!");
-        }
-
-        // Use the NPC or the Player as the default entity
-        if (!scriptEntry.hasObject("npc")) {
-            if (Utilities.entryHasNPC(scriptEntry)) {
-                scriptEntry.addObject("npc", Utilities.getEntryNPC(scriptEntry));
-            }
-            else {
-                throw new InvalidArgumentsException("Must specify a valid NPC!");
-            }
-        }
-
-        scriptEntry.defaultObject("radius", new ElementTag(2));
-
-    }
-
     // <--[action]
     // @Actions
     // dig
@@ -114,19 +73,24 @@ public class BreakCommand extends AbstractCommand implements Holdable {
     // <context.material> Returns the Block dug
     //
     // -->
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
 
-        final LocationTag location = scriptEntry.getObjectTag("location");
-        final NPCTag npc = scriptEntry.getObjectTag("npc");
-        ElementTag radius = scriptEntry.getElement("radius");
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("location") @ArgLinear LocationTag location,
+                                   @ArgName("npc") @ArgLinear @ArgDefaultNull NPCTag npcArg,
+                                   @ArgName("radius") @ArgPrefixed @ArgDefaultText("2") ElementTag radius) {
+        if (npcArg == null) {
+            if (Utilities.entryHasNPC(scriptEntry)) {
+                npcArg = Utilities.getEntryNPC(scriptEntry);
+            }
+            else {
+                throw new InvalidArgumentsRuntimeException("Must specify a valid NPC!");
+            }
+        }
+        final NPCTag npc = npcArg;
         final HashMap<String, ObjectTag> context = new HashMap<>();
         MaterialTag material = new MaterialTag(location.getBlock());
         context.put("location", location);
         context.put("material", material);
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), location, npc, radius);
-        }
         final ScriptEntry se = scriptEntry;
         BlockBreaker.BlockBreakerConfiguration config = new BlockBreaker.BlockBreakerConfiguration();
         config.item(npc.getLivingEntity().getEquipment().getItemInMainHand());

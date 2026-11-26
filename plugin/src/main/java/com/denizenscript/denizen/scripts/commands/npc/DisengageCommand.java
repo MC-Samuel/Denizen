@@ -1,10 +1,10 @@
 package com.denizenscript.denizen.scripts.commands.npc;
 
 import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgName;
 
 public class DisengageCommand extends AbstractCommand {
 
@@ -13,7 +13,7 @@ public class DisengageCommand extends AbstractCommand {
         setSyntax("disengage (player)");
         setRequiredArguments(0, 1);
         isProcedural = false;
-        setBooleansHandled("player");
+        autoCompile();
     }
 
     // <--[command]
@@ -52,15 +52,11 @@ public class DisengageCommand extends AbstractCommand {
     //
     // -->
 
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        boolean linkedPlayer = scriptEntry.argAsBoolean("player");
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("player") boolean player) {
         if (Utilities.getEntryNPC(scriptEntry) == null) {
             throw new InvalidArgumentsRuntimeException("This command requires a linked NPC!");
         }
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), Utilities.getEntryNPC(scriptEntry), db("player", linkedPlayer));
-        }
-        EngageCommand.setEngaged(Utilities.getEntryNPC(scriptEntry).getCitizen(), linkedPlayer ? Utilities.getEntryPlayer(scriptEntry) : null, false);
+        EngageCommand.setEngaged(Utilities.getEntryNPC(scriptEntry).getCitizen(), player ? Utilities.getEntryPlayer(scriptEntry) : null, false);
     }
 }

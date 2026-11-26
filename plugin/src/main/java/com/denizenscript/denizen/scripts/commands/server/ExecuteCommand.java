@@ -1,18 +1,20 @@
 package com.denizenscript.denizen.scripts.commands.server;
 
 import com.denizenscript.denizen.Denizen;
-import com.denizenscript.denizen.utilities.command.scripted.DenizenCommandSender;
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.nms.NMSHandler;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizen.utilities.command.scripted.DenizenCommandSender;
 import com.denizenscript.denizen.utilities.packets.NetworkInterceptHelper;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.objects.core.ElementTag;
 import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgLinear;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgName;
 import com.denizenscript.denizencore.utilities.CoreUtilities;
+import com.denizenscript.denizencore.utilities.Deprecations;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -30,7 +32,7 @@ public class ExecuteCommand extends AbstractCommand {
         setSyntax("execute [as_player/as_op/as_npc/as_server] [<Bukkit-command>] (silent)");
         setRequiredArguments(2, 3);
         isProcedural = false;
-        setBooleansHandled("silent");
+        autoCompile();
     }
 
     // <--[command]
@@ -70,65 +72,34 @@ public class ExecuteCommand extends AbstractCommand {
     // - execute as_op "staffsay hi"
     // -->
 
-    enum Type {AS_SERVER, AS_NPC, AS_PLAYER, AS_OP}
+    public enum Type {AS_PLAYER, AS_OP, AS_NPC, AS_SERVER}
 
-    public DenizenCommandSender dcs = new DenizenCommandSender();
+    public static DenizenCommandSender dcs = new DenizenCommandSender();
     public static final List<UUID> silencedPlayers = new ArrayList<>();
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (arg.matches("asplayer", "as_player")
-                    && !scriptEntry.hasObject("type")) {
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("as") @ArgLinear ElementTag typeArg,
+                                   @ArgName("command") @ArgLinear ElementTag commandArg,
+                                   @ArgName("silent") boolean silent) {
+        Type type;
+        String command;
+        if (commandArg.asEnum(Type.class) != null) {
+            Deprecations.outOfOrderArgs.warn(scriptEntry);
+            type = commandArg.asEnum(Type.class);
+            command = typeArg.asString();
+        }
+        else if (typeArg.asEnum(Type.class) != null) {
+            type = typeArg.asEnum(Type.class);
+            command = commandArg.asString();
+        }
+        else {
+            throw new InvalidArgumentsRuntimeException("Missing execution type!");
+        }
+        switch (type) {
+            case AS_PLAYER -> {
                 if (!Utilities.entryHasPlayer(scriptEntry)) {
-                    throw new InvalidArgumentsException("Must have a Player link when using AS_PLAYER.");
+                    throw new InvalidArgumentsRuntimeException("Must have a Player link when using AS_PLAYER.");
                 }
-                scriptEntry.addObject("type", new ElementTag("AS_PLAYER"));
-            }
-            else if (arg.matches("asop", "as_op")
-                    && !scriptEntry.hasObject("type")) {
-                if (!Utilities.entryHasPlayer(scriptEntry)) {
-                    throw new InvalidArgumentsException("Must have a Player link when using AS_OP.");
-                }
-                scriptEntry.addObject("type", new ElementTag("AS_OP"));
-            }
-            else if (arg.matches("asnpc", "as_npc")
-                    && !scriptEntry.hasObject("type")) {
-                if (!Utilities.entryHasNPC(scriptEntry)) {
-                    throw new InvalidArgumentsException("Must have a NPC link when using AS_NPC.");
-                }
-                scriptEntry.addObject("type", new ElementTag("AS_NPC"));
-            }
-            else if (arg.matches("asserver", "as_server")
-                    && !scriptEntry.hasObject("type")) {
-                scriptEntry.addObject("type", new ElementTag("AS_SERVER"));
-            }
-            else if (!scriptEntry.hasObject("command")) {
-                scriptEntry.addObject("command", arg.getRawElement());
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-        if (!scriptEntry.hasObject("type")) {
-            throw new InvalidArgumentsException("Missing execution type!");
-        }
-        if (!scriptEntry.hasObject("command")) {
-            throw new InvalidArgumentsException("Missing command text!");
-        }
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ElementTag cmd = scriptEntry.getElement("command");
-        ElementTag type = scriptEntry.getElement("type");
-        boolean silent = scriptEntry.argAsBoolean("silent");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), type, cmd, db("silent", silent));
-        }
-        String command = cmd.asString();
-        switch (Type.valueOf(type.asString())) {
-            case AS_PLAYER:
                 try {
                     PlayerCommandPreprocessEvent pcpe = new PlayerCommandPreprocessEvent(Utilities.getEntryPlayer(scriptEntry).getPlayerEntity(), "/" + command);
                     Bukkit.getPluginManager().callEvent(pcpe);
@@ -149,8 +120,11 @@ public class ExecuteCommand extends AbstractCommand {
                     Debug.echoError(scriptEntry, "Exception while executing command as player.");
                     Debug.echoError(scriptEntry, e);
                 }
-                break;
-            case AS_OP:
+            }
+            case AS_OP -> {
+                if (!Utilities.entryHasPlayer(scriptEntry)) {
+                    throw new InvalidArgumentsRuntimeException("Must have a Player link when using AS_OP.");
+                }
                 if (CoreUtilities.equalsIgnoreCase(command, "stop")) {
                     Debug.echoError("Please use as_server to execute 'stop'.");
                     return;
@@ -182,8 +156,11 @@ public class ExecuteCommand extends AbstractCommand {
                 if (!isOp) {
                     NMSHandler.playerHelper.setTemporaryOp(player, false);
                 }
-                break;
-            case AS_NPC:
+            }
+            case AS_NPC -> {
+                if (!Utilities.entryHasNPC(scriptEntry)) {
+                    throw new InvalidArgumentsRuntimeException("Must have a NPC link when using AS_NPC.");
+                }
                 if (!Utilities.getEntryNPC(scriptEntry).isSpawned()) {
                     Debug.echoError(scriptEntry, "Cannot EXECUTE AS_NPC unless the NPC is Spawned.");
                     return;
@@ -201,15 +178,15 @@ public class ExecuteCommand extends AbstractCommand {
                     Debug.echoError(scriptEntry, e);
                 }
                 Utilities.getEntryNPC(scriptEntry).getEntity().setOp(false);
-                break;
-            case AS_SERVER:
+            }
+            case AS_SERVER -> {
                 dcs.clearOutput();
                 dcs.silent = silent;
                 ServerCommandEvent sce = new ServerCommandEvent(dcs, command);
                 Bukkit.getPluginManager().callEvent(sce);
                 Denizen.getInstance().getServer().dispatchCommand(dcs, sce.getCommand());
                 scriptEntry.saveObject("output", new ListTag(dcs.getOutput()));
-                break;
+            }
         }
     }
 }

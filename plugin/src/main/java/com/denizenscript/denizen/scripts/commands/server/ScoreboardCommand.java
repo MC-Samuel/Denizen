@@ -1,24 +1,20 @@
 package com.denizenscript.denizen.scripts.commands.server;
 
 import com.denizenscript.denizen.objects.EntityTag;
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizen.utilities.ScoreboardHelper;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.PlayerTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizen.utilities.ScoreboardHelper;
+import com.denizenscript.denizen.utilities.Utilities;
 import com.denizenscript.denizencore.objects.ObjectTag;
 import com.denizenscript.denizencore.objects.core.ElementTag;
 import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import com.denizenscript.denizencore.utilities.CoreUtilities;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
-import org.bukkit.scoreboard.DisplaySlot;
-import org.bukkit.scoreboard.Objective;
-import org.bukkit.scoreboard.RenderType;
-import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.*;
 
 import java.util.List;
 
@@ -29,6 +25,10 @@ public class ScoreboardCommand extends AbstractCommand {
         setSyntax("scoreboard ({add}/remove) (viewers:<player>|...) (lines:<player>/<text>|...) (id:<value>/player/{main}) (objective:<value>) (criteria:<criteria>/{dummy}) (score:<#>) (displayslot:<value>/{sidebar}/none) (displayname:<name>) (rendertype:<type>)");
         setRequiredArguments(1, 10);
         isProcedural = false;
+        autoCompile();
+        addRemappedPrefixes("lines", "l");
+        addRemappedPrefixes("objective", "obj", "o");
+        addRemappedPrefixes("criteria", "c");
     }
 
     // <--[command]
@@ -115,67 +115,171 @@ public class ScoreboardCommand extends AbstractCommand {
     // - scoreboard add viewers:<world[survival].players> id:test obj:anything criteria:totalKillCount displayslot:player_list
     // -->
 
-    private enum Action {ADD, REMOVE}
+    public enum Action {ADD, REMOVE}
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("action")
-                    && arg.matchesEnum(Action.class)) {
-                scriptEntry.addObject("action", arg.asElement());
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("action") @ArgLinear @ArgDefaultText("add") Action action,
+                                   @ArgName("viewers") @ArgPrefixed @ArgDefaultNull @ArgSubType(PlayerTag.class) List<PlayerTag> viewers,
+                                   @ArgName("lines") @ArgPrefixed @ArgDefaultNull ListTag lines,
+                                   @ArgName("id") @ArgPrefixed @ArgDefaultText("main") String id,
+                                   @ArgName("objective") @ArgPrefixed @ArgDefaultNull String objective,
+                                   @ArgName("criteria") @ArgPrefixed @ArgDefaultText("dummy") String criteria,
+                                   @ArgName("score") @ArgPrefixed @ArgDefaultNull ElementTag score,
+                                   @ArgName("displayslot") @ArgPrefixed @ArgDefaultText("sidebar") String displaySlot,
+                                   @ArgName("displayname") @ArgPrefixed @ArgDefaultNull String displayName,
+                                   @ArgName("rendertype") @ArgPrefixed @ArgDefaultNull String renderType) {
+        if (lines == null) {
+            lines = new ListTag();
+        }
+        Scoreboard board = null;
+        // Get the main scoreboard by default
+        if (id.equalsIgnoreCase("main")) {
+            board = ScoreboardHelper.getMain();
+        }
+        else if (id.equalsIgnoreCase("player")) {
+            board = Utilities.getEntryPlayer(scriptEntry).getPlayerEntity().getScoreboard();
+        }
+        else {
+            // If this scoreboard already exists, get it
+            if (ScoreboardHelper.hasScoreboard(id)) {
+                board = ScoreboardHelper.getScoreboard(id);
             }
-            else if (!scriptEntry.hasObject("lines")
-                    && arg.matchesPrefix("lines", "l")) {
-                scriptEntry.addObject("lines", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("id")
-                    && arg.matchesPrefix("id")) {
-                scriptEntry.addObject("id", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("objective")
-                    && arg.matchesPrefix("objective", "obj", "o")) {
-                scriptEntry.addObject("objective", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("criteria")
-                    && arg.matchesPrefix("criteria", "c")) {
-                scriptEntry.addObject("criteria", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("score")
-                    && arg.matchesInteger()) {
-                scriptEntry.addObject("score", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("displayslot")
-                    && (arg.matchesEnum(DisplaySlot.class) ||
-                    arg.matches("none"))) {
-                scriptEntry.addObject("displayslot", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("displayslot")
-                    && arg.matchesPrefix("displayname")) {
-                scriptEntry.addObject("displayname", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("rendertype")
-                    && arg.matchesPrefix("rendertype")
-                    && arg.matchesEnum(RenderType.class)) {
-                scriptEntry.addObject("rendertype", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("viewers")
-                    && arg.matchesArgumentList(PlayerTag.class)) {
-                scriptEntry.addObject("viewers", arg.asType(ListTag.class).filter(PlayerTag.class, scriptEntry));
-            }
-            else {
-                arg.reportUnhandled();
+            // Else, create a new one if Action is ADD
+            else if (action == Action.ADD) {
+                board = ScoreboardHelper.createScoreboard(id);
             }
         }
-        scriptEntry.defaultObject("action", new ElementTag("add"));
-        scriptEntry.defaultObject("id", new ElementTag("main"));
+        // Don't progress if we ended up with a null board
+        if (board == null) {
+            Debug.echoError(scriptEntry, "Scoreboard " + id + " does not exist!");
+            return;
+        }
+        Objective obj;
+        switch (action) {
+            case ADD -> {
+                if (objective != null) {
+                    // Try getting the objective from the board
+                    obj = board.getObjective(objective);
+                    boolean existedAlready = obj != null;
+                    // Create the objective if it does not already exist
+                    if (obj == null) {
+                        obj = board.registerNewObjective(objective, criteria, displayName != null ? displayName : objective);
+                    }
+                    // If a different criteria has been set for this objective,
+                    // recreate the objective
+                    else if (criteria != null && !obj.getCriteria().equals(criteria)) {
+                        obj.unregister();
+                        obj = board.registerNewObjective(objective, criteria, displayName != null ? displayName : objective);
+                    }
+                    // Change the objective's display slot
+                    if ((!existedAlready || displaySlot != null) && !displaySlot.equalsIgnoreCase("none")) {
+                        obj.setDisplaySlot(DisplaySlot.valueOf(displaySlot.toUpperCase()));
+                    }
+                    if (renderType != null) {
+                        obj.setRenderType(RenderType.valueOf(renderType.toUpperCase()));
+                    }
+                    if (displayName != null) {
+                        obj.setDisplayName(displayName);
+                    }
+                    else if (!existedAlready) {
+                        obj.setDisplayName(objective);
+                    }
+                    if (!lines.isEmpty()) {
+                        // If we've gotten this far, but the score is null,
+                        // use a score of 0
+                        if (score == null) {
+                            score = new ElementTag(0);
+                        }
+
+                        for (ObjectTag line : lines.objectForms) {
+                            ScoreboardHelper.addScore(obj, checkLine(line), score.asInt());
+                        }
+                    }
+                }
+                // If there is no objective and no viewers, but there are some lines,
+                // the command cannot do anything at all, so print a message about that
+                else if (viewers == null && !lines.isEmpty()) {
+                    Debug.echoDebug(scriptEntry, "Cannot add lines without specifying an objective!");
+                }
+            }
+            case REMOVE -> {
+                if (objective != null) {
+                    // Try getting the objective from the board
+                    obj = board.getObjective(objective);
+                    if (obj != null) {
+                        // Remove the entire objective if no lines have been specified
+                        if (lines.isEmpty()) {
+                            Debug.echoDebug(scriptEntry, "Removing objective " + obj.getName() +
+                                    " from scoreboard " + id);
+                            obj.unregister();
+                        }
+                        else {
+                            for (ObjectTag line : lines.objectForms) {
+                                ScoreboardHelper.removeScore(obj, checkLine(line));
+                            }
+                        }
+                    }
+                    else {
+                        Debug.echoError(scriptEntry, "Objective " + objective +
+                                " does not exist in scoreboard " + id);
+                    }
+                }
+                // If lines were specified, but an objective was not, remove the
+                // lines from every objective
+                else if (!lines.isEmpty()) {
+                    Debug.echoDebug(scriptEntry, "Removing lines " + lines.identify() +
+                            " from all objectives in scoreboard " + id);
+
+                    for (ObjectTag line : lines.objectForms) {
+                        ScoreboardHelper.removePlayer(id, checkLine(line));
+                    }
+                }
+                // Only remove all objectives from scoreboard if viewers
+                // argument was not specified (because if it was, a list
+                // of viewers should be removed instead)
+                else if (viewers == null) {
+                    Debug.echoDebug(scriptEntry, "Removing scoreboard " + id);
+                    ScoreboardHelper.deleteScoreboard(id);
+                }
+            }
+        }
+        if (viewers != null) {
+            for (PlayerTag viewer : viewers) {
+                // Add viewers for this scoreboard
+                if (action == Action.ADD) {
+                    // If this isn't the main scoreboard, add this viewer
+                    // to the map of viewers saved by Denizen
+                    if (!id.equalsIgnoreCase("main")) {
+                        ScoreboardHelper.viewerMap.put(viewer.getUUID(), id);
+                    }
+                    // Make this player view the scoreboard if he/she
+                    // is already online
+                    if (viewer.isOnline()) {
+                        viewer.getPlayerEntity().setScoreboard(board);
+                    }
+                }
+                // Remove viewers for this scoreboard
+                else if (action == Action.REMOVE) {
+                    // Take this player out of the map of viewers
+                    ScoreboardHelper.viewerMap.remove(viewer.getUUID());
+
+                    // Make the player view a blank scoreboard if he/she
+                    // is online (in lieu of a scoreboard-removing method
+                    // provided by Bukkit)
+                    if (viewer.isOnline()) {
+                        viewer.getPlayerEntity().setScoreboard(ScoreboardHelper.createScoreboard());
+                    }
+                }
+            }
+        }
     }
 
     public static String checkLine(ObjectTag obj) {
-        if (obj instanceof PlayerTag) {
-            return ((PlayerTag) obj).getName();
+        if (obj instanceof PlayerTag playerTag) {
+            return playerTag.getName();
         }
-        else if (obj instanceof EntityTag && ((EntityTag) obj).isSpawned()) {
-            Entity ent = ((EntityTag) obj).getBukkitEntity();
+        else if (obj instanceof EntityTag entityTag && entityTag.isSpawned()) {
+            Entity ent = entityTag.getBukkitEntity();
             if (ent instanceof Player) {
                 return ent.getName();
             }
@@ -189,170 +293,5 @@ public class ScoreboardCommand extends AbstractCommand {
             }
         }
         return raw;
-    }
-
-    @Override
-    public void execute(final ScriptEntry scriptEntry) {
-        List<PlayerTag> viewers = (List<PlayerTag>) scriptEntry.getObject("viewers");
-        ListTag lines = scriptEntry.hasObject("lines") ? ListTag.valueOf(scriptEntry.getElement("lines").asString(), scriptEntry.getContext()) : new ListTag();
-        ElementTag action = scriptEntry.getElement("action");
-        ElementTag id = scriptEntry.getElement("id");
-        ElementTag objective = scriptEntry.getElement("objective");
-        ElementTag criteria = scriptEntry.getElement("criteria");
-        ElementTag score = scriptEntry.getElement("score");
-        ElementTag displaySlot = scriptEntry.getElement("displayslot");
-        ElementTag displayName = scriptEntry.getElement("displayname");
-        ElementTag renderType = scriptEntry.getElement("rendertype");
-        Action act = Action.valueOf(action.asString().toUpperCase());
-        boolean hadCriteria = criteria != null;
-        boolean hadDisplaySlot = displaySlot != null;
-        if (!hadCriteria) {
-            criteria = new ElementTag("dummy");
-        }
-        if (!hadDisplaySlot) {
-            displaySlot = new ElementTag("sidebar");
-        }
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), action, id, db("viewers", viewers), objective, lines, score, objective, displaySlot, criteria, displayName, renderType);
-        }
-        Scoreboard board = null;
-        // Get the main scoreboard by default
-        if (id.asString().equalsIgnoreCase("main")) {
-            board = ScoreboardHelper.getMain();
-        }
-        else if (id.asString().equalsIgnoreCase("player")) {
-            board = Utilities.getEntryPlayer(scriptEntry).getPlayerEntity().getScoreboard();
-        }
-        else {
-            // If this scoreboard already exists, get it
-            if (ScoreboardHelper.hasScoreboard(id.asString())) {
-                board = ScoreboardHelper.getScoreboard(id.asString());
-            }
-            // Else, create a new one if Action is ADD
-            else if (act.equals(Action.ADD)) {
-                board = ScoreboardHelper.createScoreboard(id.asString());
-            }
-        }
-        // Don't progress if we ended up with a null board
-        if (board == null) {
-            Debug.echoError(scriptEntry, "Scoreboard " + id.asString() + " does not exist!");
-            return;
-        }
-        Objective obj;
-        if (act.equals(Action.ADD)) {
-            if (objective != null) {
-                // Try getting the objective from the board
-                obj = board.getObjective(objective.asString());
-                boolean existedAlready = obj != null;
-                // Create the objective if it does not already exist
-                if (obj == null) {
-                    obj = board.registerNewObjective(objective.asString(), criteria.asString());
-                }
-                // If a different criteria has been set for this objective,
-                // recreate the objective
-                else if (hadCriteria && !obj.getCriteria().equals(criteria.asString())) {
-                    obj.unregister();
-                    obj = board.registerNewObjective(objective.asString(), criteria.asString());
-                }
-                // Change the objective's display slot
-                if ((!existedAlready || hadDisplaySlot) && !displaySlot.asString().equalsIgnoreCase("none")) {
-                    obj.setDisplaySlot(DisplaySlot.valueOf(displaySlot.asString().toUpperCase()));
-                }
-                if (renderType != null) {
-                    obj.setRenderType(RenderType.valueOf(renderType.asString().toUpperCase()));
-                }
-                if (displayName != null) {
-                    obj.setDisplayName(displayName.asString());
-                }
-                else if (!existedAlready) {
-                    obj.setDisplayName(objective.asString());
-                }
-                if (!lines.isEmpty()) {
-                    // If we've gotten this far, but the score is null,
-                    // use a score of 0
-                    if (score == null) {
-                        score = new ElementTag(0);
-                    }
-
-                    for (ObjectTag line : lines.objectForms) {
-                        ScoreboardHelper.addScore(obj, checkLine(line), score.asInt());
-                    }
-                }
-            }
-            // If there is no objective and no viewers, but there are some lines,
-            // the command cannot do anything at all, so print a message about that
-            else if (viewers == null && !lines.isEmpty()) {
-                Debug.echoDebug(scriptEntry, "Cannot add lines without specifying an objective!");
-            }
-        }
-        else if (act.equals(Action.REMOVE)) {
-            if (objective != null) {
-                // Try getting the objective from the board
-                obj = board.getObjective(objective.asString());
-                if (obj != null) {
-                    // Remove the entire objective if no lines have been specified
-                    if (lines.isEmpty()) {
-                        Debug.echoDebug(scriptEntry, "Removing objective " + obj.getName() +
-                                " from scoreboard " + id.asString());
-                        obj.unregister();
-                    }
-                    else {
-                        for (ObjectTag line : lines.objectForms) {
-                            ScoreboardHelper.removeScore(obj, checkLine(line));
-                        }
-                    }
-                }
-                else {
-                    Debug.echoError(scriptEntry, "Objective " + objective.asString() +
-                            " does not exist in scoreboard " + id.asString());
-                }
-            }
-            // If lines were specified, but an objective was not, remove the
-            // lines from every objective
-            else if (!lines.isEmpty()) {
-                Debug.echoDebug(scriptEntry, "Removing lines " + lines.identify() +
-                        " from all objectives in scoreboard " + id.asString());
-
-                for (ObjectTag line : lines.objectForms) {
-                    ScoreboardHelper.removePlayer(id.asString(), checkLine(line));
-                }
-            }
-            // Only remove all objectives from scoreboard if viewers
-            // argument was not specified (because if it was, a list
-            // of viewers should be removed instead)
-            else if (viewers == null) {
-                Debug.echoDebug(scriptEntry, "Removing scoreboard " + id.asString());
-                ScoreboardHelper.deleteScoreboard(id.asString());
-            }
-        }
-        if (viewers != null) {
-            for (PlayerTag viewer : viewers) {
-                // Add viewers for this scoreboard
-                if (act.equals(Action.ADD)) {
-                    // If this isn't the main scoreboard, add this viewer
-                    // to the map of viewers saved by Denizen
-                    if (!id.asString().equalsIgnoreCase("main")) {
-                        ScoreboardHelper.viewerMap.put(viewer.getUUID(), id.asString());
-                    }
-                    // Make this player view the scoreboard if he/she
-                    // is already online
-                    if (viewer.isOnline()) {
-                        viewer.getPlayerEntity().setScoreboard(board);
-                    }
-                }
-                // Remove viewers for this scoreboard
-                else if (act.equals(Action.REMOVE)) {
-                    // Take this player out of the map of viewers
-                    ScoreboardHelper.viewerMap.remove(viewer.getUUID());
-
-                    // Make the player view a blank scoreboard if he/she
-                    // is online (in lieu of a scoreboard-removing method
-                    // provided by Bukkit)
-                    if (viewer.isOnline()) {
-                        viewer.getPlayerEntity().setScoreboard(ScoreboardHelper.createScoreboard());
-                    }
-                }
-            }
-        }
     }
 }

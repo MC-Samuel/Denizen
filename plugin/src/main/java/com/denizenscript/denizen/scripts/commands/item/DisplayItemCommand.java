@@ -2,16 +2,17 @@ package com.denizenscript.denizen.scripts.commands.item;
 
 import com.denizenscript.denizen.Denizen;
 import com.denizenscript.denizen.nms.NMSHandler;
-import com.denizenscript.denizen.utilities.command.TabCompleteHelper;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.EntityTag;
 import com.denizenscript.denizen.objects.ItemTag;
 import com.denizenscript.denizen.objects.LocationTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizen.utilities.command.TabCompleteHelper;
+import com.denizenscript.denizencore.objects.ObjectTag;
 import com.denizenscript.denizencore.objects.core.DurationTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.Deprecations;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Item;
 import org.bukkit.event.EventHandler;
@@ -33,6 +34,7 @@ public class DisplayItemCommand extends AbstractCommand implements Listener {
         setRequiredArguments(2, 3);
         Bukkit.getPluginManager().registerEvents(this, Denizen.getInstance());
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -76,37 +78,47 @@ public class DisplayItemCommand extends AbstractCommand implements Listener {
         TabCompleteHelper.tabCompleteItems(tab);
     }
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (arg.matchesArgumentType(DurationTag.class)
-                    && !scriptEntry.hasObject("duration")) {
-                scriptEntry.addObject("duration", arg.asType(DurationTag.class));
-            }
-            else if (arg.matchesArgumentType(LocationTag.class)
-                    && !scriptEntry.hasObject("location")) {
-                scriptEntry.addObject("location", arg.asType(LocationTag.class));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && !scriptEntry.hasObject("item")) {
-                scriptEntry.addObject("item", arg.asType(ItemTag.class));
-            }
-            else {
-                arg.reportUnhandled();
-            }
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("item") @ArgLinear ObjectTag itemObj,
+                                   @ArgName("location") @ArgLinear ObjectTag locationObj,
+                                   @ArgName("duration") @ArgPrefixed @ArgDefaultText("60s") DurationTag duration) {
+        ItemTag item;
+        LocationTag location;
+        if (itemObj.canBeType(LocationTag.class)) {
+            Deprecations.outOfOrderArgs.warn(scriptEntry);
+            item = locationObj.asType(ItemTag.class, scriptEntry.getContext());
+            location = itemObj.asType(LocationTag.class, scriptEntry.getContext());
         }
-        if (!scriptEntry.hasObject("item")) {
-            throw new InvalidArgumentsException("Must specify an item to display.");
+        else {
+            item = itemObj.asType(ItemTag.class, scriptEntry.getContext());
+            location = locationObj.asType(LocationTag.class, scriptEntry.getContext());
         }
-        if (!scriptEntry.hasObject("location")) {
-            throw new InvalidArgumentsException("Must specify a location!");
+        // Drop the item
+        final Item dropped = location.getWorld().dropItem(location.getBlockLocation().clone().add(0.5, 1.5, 0.5), item.getItemStack());
+        dropped.setVelocity(new Vector(0, 0, 0));
+        dropped.setGravity(false);
+        dropped.setPickupDelay(32767);
+        int ticks = duration.getTicksAsInt();
+        NMSHandler.entityHelper.setTicksLived(dropped, ticks <= 0 ? -32768 : -ticks);
+        if (!dropped.isValid()) {
+            Debug.echoDebug(scriptEntry, "Item failed to spawned (likely blocked by some plugin).");
+            return;
         }
-        if (!scriptEntry.hasObject("duration")) {
-            scriptEntry.addObject("duration", new DurationTag(60));
+        final UUID itemUUID = dropped.getUniqueId();
+        protectedEntities.add(itemUUID);
+        scriptEntry.saveObject("dropped", new EntityTag(dropped));
+        if (ticks > 0) {
+            Bukkit.getScheduler().scheduleSyncDelayedTask(Denizen.getInstance(),
+                    () -> {
+                        protectedEntities.remove(itemUUID);
+                        if (dropped.isValid() && !dropped.isDead()) {
+                            dropped.remove();
+                        }
+                    }, ticks);
         }
     }
 
-    public final HashSet<UUID> protectedEntities = new HashSet<>();
+    public static final HashSet<UUID> protectedEntities = new HashSet<>();
 
     @EventHandler
     public void onItemMerge(ItemMergeEvent event) {
@@ -138,39 +150,6 @@ public class DisplayItemCommand extends AbstractCommand implements Listener {
                     NMSHandler.entityHelper.setTicksLived(event.getEntity(), -1000);
                 }
             }, 1);
-        }
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ItemTag item = scriptEntry.getObjectTag("item");
-        DurationTag duration = scriptEntry.getObjectTag("duration");
-        LocationTag location = scriptEntry.getObjectTag("location");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), item, duration, location);
-        }
-        // Drop the item
-        final Item dropped = location.getWorld().dropItem(location.getBlockLocation().clone().add(0.5, 1.5, 0.5), item.getItemStack());
-        dropped.setVelocity(new Vector(0, 0, 0));
-        dropped.setGravity(false);
-        dropped.setPickupDelay(32767);
-        int ticks = duration.getTicksAsInt();
-        NMSHandler.entityHelper.setTicksLived(dropped, ticks <= 0 ? -32768 : -ticks);
-        if (!dropped.isValid()) {
-            Debug.echoDebug(scriptEntry, "Item failed to spawned (likely blocked by some plugin).");
-            return;
-        }
-        final UUID itemUUID = dropped.getUniqueId();
-        protectedEntities.add(itemUUID);
-        scriptEntry.saveObject("dropped", new EntityTag(dropped));
-        if (ticks > 0) {
-            Bukkit.getScheduler().scheduleSyncDelayedTask(Denizen.getInstance(),
-                    () -> {
-                        protectedEntities.remove(itemUUID);
-                        if (dropped.isValid() && !dropped.isDead()) {
-                            dropped.remove();
-                        }
-                    }, ticks);
         }
     }
 }

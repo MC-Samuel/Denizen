@@ -1,13 +1,11 @@
 package com.denizenscript.denizen.scripts.commands.player;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.PlayerTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ElementTag;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 
 public class OxygenCommand extends AbstractCommand {
 
@@ -16,6 +14,9 @@ public class OxygenCommand extends AbstractCommand {
         setSyntax("oxygen [<#>] (type:{remaining}/maximum) (mode:{set}/add/remove)");
         setRequiredArguments(1, 3);
         isProcedural = false;
+        addRemappedPrefixes("type", "t");
+        addRemappedPrefixes("mode", "m");
+        autoCompile();
     }
 
     // <--[command]
@@ -52,70 +53,29 @@ public class OxygenCommand extends AbstractCommand {
 
     public enum Mode {SET, ADD, REMOVE}
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("type")
-                    && arg.matchesPrefix("type", "t")
-                    && arg.matchesEnum(Type.class)) {
-                scriptEntry.addObject("type", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("mode")
-                    && arg.matchesPrefix("mode", "m")
-                    && arg.matchesEnum(Mode.class)) {
-                scriptEntry.addObject("mode", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("amount")
-                    && arg.matchesInteger()) {
-                scriptEntry.addObject("amount", arg.asElement());
-            }
-        }
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("amount") @ArgLinear int amount,
+                                   @ArgName("type") @ArgPrefixed @ArgDefaultText("remaining") Type type,
+                                   @ArgName("mode") @ArgPrefixed @ArgDefaultText("set") Mode mode) {
         if (!Utilities.entryHasPlayer(scriptEntry) || !Utilities.getEntryPlayer(scriptEntry).isValid()) {
-            throw new InvalidArgumentsException("Must have player context!");
-        }
-        if (!scriptEntry.hasObject("amount")) {
-            throw new InvalidArgumentsException("Must specify a valid amount!");
-        }
-        scriptEntry.defaultObject("type", new ElementTag("REMAINING")).defaultObject("mode", new ElementTag("SET"));
-
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ElementTag type = scriptEntry.getElement("type");
-        ElementTag mode = scriptEntry.getElement("mode");
-        ElementTag amount = scriptEntry.getElement("amount");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), type, mode, amount);
+            throw new InvalidArgumentsRuntimeException("Must have player context!");
         }
         PlayerTag player = Utilities.getEntryPlayer(scriptEntry);
-        switch (Type.valueOf(type.asString().toUpperCase())) {
-            case MAXIMUM:
-                switch (Mode.valueOf(mode.asString().toUpperCase())) {
-                    case SET:
-                        player.setMaximumAir(amount.asInt());
-                        break;
-                    case ADD:
-                        player.setMaximumAir(player.getMaximumAir() + amount.asInt());
-                        break;
-                    case REMOVE:
-                        player.setMaximumAir(player.getMaximumAir() - amount.asInt());
-                        break;
+        switch (type) {
+            case MAXIMUM -> {
+                switch (mode) {
+                    case SET -> player.setMaximumAir(amount);
+                    case ADD -> player.setMaximumAir(player.getMaximumAir() + amount);
+                    case REMOVE -> player.setMaximumAir(player.getMaximumAir() - amount);
                 }
-                break;
-            case REMAINING:
-                switch (Mode.valueOf(mode.asString().toUpperCase())) {
-                    case SET:
-                        player.setRemainingAir(amount.asInt());
-                        break;
-                    case ADD:
-                        player.setRemainingAir(player.getRemainingAir() + amount.asInt());
-                        break;
-                    case REMOVE:
-                        player.setRemainingAir(player.getRemainingAir() - amount.asInt());
-                        break;
+            }
+            case REMAINING -> {
+                switch (mode) {
+                    case SET -> player.setRemainingAir(amount);
+                    case ADD -> player.setRemainingAir(player.getRemainingAir() + amount);
+                    case REMOVE -> player.setRemainingAir(player.getRemainingAir() - amount);
                 }
-                break;
+            }
         }
     }
 }

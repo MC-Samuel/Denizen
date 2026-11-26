@@ -1,19 +1,14 @@
 package com.denizenscript.denizen.scripts.commands.player;
 
+import com.denizenscript.denizen.objects.PlayerTag;
 import com.denizenscript.denizen.utilities.Utilities;
 import com.denizenscript.denizen.utilities.depends.Depends;
-import com.denizenscript.denizen.objects.PlayerTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ElementTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
-import com.denizenscript.denizen.utilities.BukkitImplDeprecations;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import net.milkbowl.vault.economy.Economy;
 
-import java.util.Collections;
 import java.util.List;
 
 public class MoneyCommand extends AbstractCommand {
@@ -23,6 +18,8 @@ public class MoneyCommand extends AbstractCommand {
         setSyntax("money [give/take/set] (quantity:<#.#>) (players:<player>|...)");
         setRequiredArguments(1, 3);
         isProcedural = false;
+        addRemappedPrefixes("players", "player", "from", "to");
+        autoCompile();
     }
 
     // <--[command]
@@ -60,87 +57,44 @@ public class MoneyCommand extends AbstractCommand {
     // - money set quantity:250 players:<server.online_players>
     // -->
 
-    enum Action {
-        GIVE,
-        TAKE,
-        SET
-    }
+    public enum Action { GIVE, TAKE, SET }
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("action") @ArgLinear Action action,
+                                   @ArgName("quantity") @ArgPrefixed @ArgDefaultText("1") double amount,
+                                   @ArgName("players") @ArgPrefixed @ArgSubType(PlayerTag.class) List<PlayerTag> players) {
         if (Depends.economy == null) {
-            Debug.echoError("No economy loaded! Have you installed Vault and a compatible economy plugin?");
-            return;
+            throw new InvalidArgumentsRuntimeException("No economy loaded! Have you installed Vault and a compatible economy plugin?");
         }
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("action")
-                    && arg.matchesEnum(Action.class)) {
-                scriptEntry.addObject("action", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("quantity")
-                    && arg.matchesPrefix("quantity", "qty", "q")
-                    && arg.matchesFloat()) {
-                if (arg.matchesPrefix("q", "qty")) {
-                    BukkitImplDeprecations.qtyTags.warn(scriptEntry);
-                }
-                scriptEntry.addObject("quantity", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("players")
-                    && arg.matchesPrefix("to", "from", "players", "player") &&
-                    arg.matchesArgumentList(PlayerTag.class)) {
-                scriptEntry.addObject("players", arg.asType(ListTag.class).filter(PlayerTag.class, scriptEntry));
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-        scriptEntry.defaultObject("quantity", new ElementTag(1));
-        if (!scriptEntry.hasObject("players")) {
+        if (players == null) {
             if (!Utilities.entryHasPlayer(scriptEntry)) {
-                throw new InvalidArgumentsException("This command must have a player attached!");
+                throw new InvalidArgumentsRuntimeException("This command must have a player attached!");
             }
-            else {
-                scriptEntry.addObject("players",
-                        Collections.singletonList(Utilities.getEntryPlayer(scriptEntry)));
-            }
-        }
-        else if (!scriptEntry.hasObject("action")) {
-            throw new InvalidArgumentsException("Must specify a valid action!");
-        }
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ElementTag action = scriptEntry.getElement("action");
-        ElementTag quantity = scriptEntry.getElement("quantity");
-        List<PlayerTag> players = (List<PlayerTag>) scriptEntry.getObject("players");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), db("Player(s)", players), action, quantity);
+            players = List.of(Utilities.getEntryPlayer(scriptEntry));
         }
         Economy eco = Depends.economy;
-        double amt = quantity.asDouble();
-        switch (Action.valueOf(action.asString().toUpperCase())) {
-            case GIVE:
+        switch (action) {
+            case GIVE -> {
                 for (PlayerTag player : players) {
-                    eco.depositPlayer(player.getOfflinePlayer(), amt);
+                    eco.depositPlayer(player.getOfflinePlayer(), amount);
                 }
-                break;
-            case TAKE:
+            }
+            case TAKE -> {
                 for (PlayerTag player : players) {
-                    eco.withdrawPlayer(player.getOfflinePlayer(), amt);
+                    eco.withdrawPlayer(player.getOfflinePlayer(), amount);
                 }
-                break;
-            case SET:
+            }
+            case SET -> {
                 for (PlayerTag player : players) {
                     double balance = eco.getBalance(player.getOfflinePlayer());
-                    if (amt > balance) {
-                        eco.depositPlayer(player.getOfflinePlayer(), amt - balance);
+                    if (amount > balance) {
+                        eco.depositPlayer(player.getOfflinePlayer(), amount - balance);
                     }
                     else {
-                        eco.withdrawPlayer(player.getOfflinePlayer(), balance - amt);
+                        eco.withdrawPlayer(player.getOfflinePlayer(), balance - amount);
                     }
                 }
-                break;
+            }
         }
     }
 }

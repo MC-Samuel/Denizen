@@ -2,25 +2,26 @@ package com.denizenscript.denizen.scripts.commands.entity;
 
 import com.denizenscript.denizen.nms.NMSHandler;
 import com.denizenscript.denizen.nms.NMSVersion;
-import com.denizenscript.denizen.utilities.BukkitImplDeprecations;
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.EntityTag;
 import com.denizenscript.denizen.objects.ItemTag;
 import com.denizenscript.denizen.objects.NPCTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
+import com.denizenscript.denizen.utilities.BukkitImplDeprecations;
+import com.denizenscript.denizen.utilities.Utilities;
 import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import net.citizensnpcs.api.trait.trait.Equipment;
+import net.citizensnpcs.trait.HorseModifiers;
 import org.bukkit.Material;
-import org.bukkit.entity.*;
+import org.bukkit.entity.AbstractHorse;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Steerable;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.HorseInventory;
 
-import java.util.*;
+import java.util.List;
 
 public class EquipCommand extends AbstractCommand {
 
@@ -29,6 +30,12 @@ public class EquipCommand extends AbstractCommand {
         setSyntax("equip (<entity>|...) (hand:<item>) (offhand:<item>) (head:<item>) (chest:<item>) (legs:<item>) (boots:<item>) (saddle:<item>) (body:<item>)");
         setRequiredArguments(1, 9);
         isProcedural = false;
+        addRemappedPrefixes("head", "helmet");
+        addRemappedPrefixes("chest", "chestplate");
+        addRemappedPrefixes("legs", "leggings");
+        addRemappedPrefixes("boots", "feet");
+        addRemappedPrefixes("horse_armor", "horse_armour");
+        autoCompile();
     }
 
     // <--[command]
@@ -72,79 +79,31 @@ public class EquipCommand extends AbstractCommand {
     // - equip <[horse]> body:iron_horse_armor
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        Map<String, ItemTag> equipment = new HashMap<>();
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("entities")
-                    && arg.matchesArgumentList(EntityTag.class)) {
-                scriptEntry.addObject("entities", arg.asType(ListTag.class).filter(EntityTag.class, scriptEntry));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("head", "helmet")) {
-                equipment.put("head", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("chest", "chestplate")) {
-                equipment.put("chest", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("legs", "leggings")) {
-                equipment.put("legs", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("boots", "feet")) {
-                equipment.put("boots", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("saddle")) {
-                equipment.put("saddle", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("horse_armor", "horse_armour")) {
-                if (NMSHandler.getVersion().isAtLeast(NMSVersion.v1_20)) {
-                    BukkitImplDeprecations.horseArmorEquipCommand.warn();
-                }
-                equipment.put("horse_armor", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (NMSHandler.getVersion().isAtLeast(NMSVersion.v1_20)
-                    && arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("body")) {
-                equipment.put("body", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (arg.matchesArgumentType(ItemTag.class)
-                    && arg.matchesPrefix("offhand")) {
-                equipment.put("offhand", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            // Default to item in hand if no prefix is used
-            else if (arg.matchesArgumentType(ItemTag.class)) {
-                equipment.put("hand", ItemTag.valueOf(arg.getValue(), scriptEntry.getContext()));
-            }
-            else if (arg.matches("player") && Utilities.entryHasPlayer(scriptEntry)) {
-                // Player arg for compatibility with old scripts
-                scriptEntry.addObject("entities", Collections.singletonList(Utilities.getEntryPlayer(scriptEntry).getDenizenEntity()));
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("entities") @ArgLinear @ArgDefaultNull @ArgSubType(EntityTag.class) List<EntityTag> entities,
+                                   @ArgName("hand") @ArgPrefixed @ArgDefaultNull ItemTag hand,
+                                   @ArgName("offhand") @ArgPrefixed @ArgDefaultNull ItemTag offhand,
+                                   @ArgName("head") @ArgPrefixed @ArgDefaultNull ItemTag head,
+                                   @ArgName("chest") @ArgPrefixed @ArgDefaultNull ItemTag chest,
+                                   @ArgName("legs") @ArgPrefixed @ArgDefaultNull ItemTag legs,
+                                   @ArgName("boots") @ArgPrefixed @ArgDefaultNull ItemTag boots,
+                                   @ArgName("horse_armor") @ArgPrefixed @ArgDefaultNull ItemTag horse_armor,
+                                   @ArgName("saddle") @ArgPrefixed @ArgDefaultNull ItemTag saddle,
+                                   @ArgName("body") @ArgPrefixed @ArgDefaultNull ItemTag body,
+                                   @ArgName("player") boolean player) {
+        if (entities == null) {
+            if (player && Utilities.entryHasPlayer(scriptEntry)) {
+                entities = List.of(Utilities.getEntryPlayer(scriptEntry).getDenizenEntity());
             }
             else {
-                arg.reportUnhandled();
+                entities = Utilities.entryDefaultEntityList(scriptEntry, false);
+                if (entities == null) {
+                    throw new InvalidArgumentsRuntimeException("Missing entity target input!");
+                }
             }
         }
-        if (equipment.isEmpty()) {
-            throw new InvalidArgumentsException("Must specify equipment!");
-        }
-        scriptEntry.addObject("equipment", equipment);
-        scriptEntry.defaultObject("entities", Utilities.entryDefaultEntityList(scriptEntry, false));
-
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        Map<String, ItemTag> equipment = (Map<String, ItemTag>) scriptEntry.getObject("equipment");
-        List<EntityTag> entities = (List<EntityTag>) scriptEntry.getObject("entities");
-        if (entities == null) {
-            throw new InvalidArgumentsRuntimeException("Missing entity target input");
-        }
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), db("entities", entities), db("equipment", equipment));
+        if (horse_armor != null && NMSHandler.getVersion().isAtLeast(NMSVersion.v1_20)) {
+            BukkitImplDeprecations.horseArmorEquipCommand.warn(scriptEntry);
         }
         for (EntityTag entity : entities) {
             if (entity.isGeneric()) {
@@ -152,90 +111,89 @@ public class EquipCommand extends AbstractCommand {
             }
             else if (entity.isCitizensNPC()) {
                 NPCTag npc = entity.getDenizenNPC();
-                if (npc != null) {
-                    Equipment trait = npc.getEquipmentTrait();
-                    if (equipment.get("hand") != null) {
-                        trait.set(Equipment.EquipmentSlot.HAND, equipment.get("hand").getItemStack());
-                    }
-                    if (equipment.get("head") != null) {
-                        trait.set(Equipment.EquipmentSlot.HELMET, equipment.get("head").getItemStack());
-                    }
-                    if (equipment.get("chest") != null) {
-                        trait.set(Equipment.EquipmentSlot.CHESTPLATE, equipment.get("chest").getItemStack());
-                    }
-                    if (equipment.get("legs") != null) {
-                        trait.set(Equipment.EquipmentSlot.LEGGINGS, equipment.get("legs").getItemStack());
-                    }
-                    if (equipment.get("boots") != null) {
-                        trait.set(Equipment.EquipmentSlot.BOOTS, equipment.get("boots").getItemStack());
-                    }
-                    if (equipment.get("offhand") != null) {
-                        trait.set(Equipment.EquipmentSlot.OFF_HAND, equipment.get("offhand").getItemStack());
-                    }
-                    if (equipment.get("body") != null) {
-                        trait.set(Equipment.EquipmentSlot.BODY, equipment.get("body").getItemStack());
-                    }
-                    if (npc.isSpawned()) {
-                        LivingEntity livingEntity = npc.getLivingEntity();
-                        // TODO: Citizens API for this blob?
-                        if (livingEntity instanceof AbstractHorse abstractHorse) {
-                            if (equipment.get("saddle") != null) {
-                                abstractHorse.getInventory().setSaddle(equipment.get("saddle").getItemStack());
-                            }
-                            if (equipment.get("horse_armor") != null) {
-                                if (abstractHorse.getInventory() instanceof HorseInventory horseInventory) {
-                                    horseInventory.setArmor(equipment.get("horse_armor").getItemStack());
-                                }
-                            }
+                if (npc == null) {
+                    continue;
+                }
+                Equipment trait = npc.getEquipmentTrait();
+                if (hand != null) {
+                    trait.set(Equipment.EquipmentSlot.HAND, hand.getItemStack());
+                }
+                if (head != null) {
+                    trait.set(Equipment.EquipmentSlot.HELMET, head.getItemStack());
+                }
+                if (chest != null) {
+                    trait.set(Equipment.EquipmentSlot.CHESTPLATE, chest.getItemStack());
+                }
+                if (legs != null) {
+                    trait.set(Equipment.EquipmentSlot.LEGGINGS, legs.getItemStack());
+                }
+                if (boots != null) {
+                    trait.set(Equipment.EquipmentSlot.BOOTS, boots.getItemStack());
+                }
+                if (offhand != null) {
+                    trait.set(Equipment.EquipmentSlot.OFF_HAND, offhand.getItemStack());
+                }
+                if (NMSHandler.getVersion().isAtLeast(NMSVersion.v1_21) && body != null) {
+                    trait.set(Equipment.EquipmentSlot.BODY, body.getItemStack());
+                }
+                if (npc.isSpawned()) {
+                    LivingEntity livingEntity = npc.getLivingEntity();
+                    if (livingEntity instanceof AbstractHorse) {
+                        if (saddle != null) {
+                            npc.getCitizen().getOrAddTrait(HorseModifiers.class).setSaddle(saddle.getItemStack());
                         }
-                        else if (livingEntity instanceof Steerable steerable) {
-                            if (equipment.get("saddle") != null) {
-                                steerable.setSaddle(equipment.get("saddle").getBukkitMaterial() == Material.SADDLE);
-                            }
+                        if (horse_armor != null) {
+                            npc.getCitizen().getOrAddTrait(HorseModifiers.class).setArmor(horse_armor.getItemStack());
+                        }
+                    }
+                    else if (livingEntity instanceof Steerable steerable) {
+                        if (saddle != null) {
+                            steerable.setSaddle(saddle.getBukkitMaterial() == Material.SADDLE);
                         }
                     }
                 }
             }
             else {
                 LivingEntity livingEntity = entity.getLivingEntity();
-                if (livingEntity != null) {
-                    if (equipment.get("body") != null) {
-                        livingEntity.getEquipment().setItem(EquipmentSlot.BODY, equipment.get("body").getItemStack());
+                if (livingEntity == null) {
+                    continue;
+                }
+                if (NMSHandler.getVersion().isAtLeast(NMSVersion.v1_21) && body != null) {
+                    livingEntity.getEquipment().setItem(EquipmentSlot.BODY, body.getItemStack());
+                }
+                else if (livingEntity instanceof AbstractHorse abstractHorse) {
+                    if (saddle != null) {
+                        abstractHorse.getInventory().setSaddle(saddle.getItemStack());
                     }
-                    else if (livingEntity instanceof AbstractHorse abstractHorse) {
-                        if (equipment.get("saddle") != null) {
-                            abstractHorse.getInventory().setSaddle(equipment.get("saddle").getItemStack());
-                        }
-                        if (equipment.get("horse_armor") != null) {
-                            if (abstractHorse.getInventory() instanceof HorseInventory horseInventory) {
-                                horseInventory.setArmor(equipment.get("horse_armor").getItemStack());
-                            }
-                        }
-                    }
-                    else if (livingEntity instanceof Steerable steerable) {
-                        if (equipment.get("saddle") != null) {
-                            steerable.setSaddle(equipment.get("saddle").getBukkitMaterial() == Material.SADDLE);
+                    if (horse_armor != null) {
+                        if (abstractHorse.getInventory() instanceof HorseInventory horseInventory) {
+                            horseInventory.setArmor(horse_armor.getItemStack());
                         }
                     }
-                    else {
-                        if (equipment.get("hand") != null) {
-                            livingEntity.getEquipment().setItemInMainHand(equipment.get("hand").getItemStack());
-                        }
-                        if (equipment.get("head") != null) {
-                            livingEntity.getEquipment().setHelmet(equipment.get("head").getItemStack());
-                        }
-                        if (equipment.get("chest") != null) {
-                            livingEntity.getEquipment().setChestplate(equipment.get("chest").getItemStack());
-                        }
-                        if (equipment.get("legs") != null) {
-                            livingEntity.getEquipment().setLeggings(equipment.get("legs").getItemStack());
-                        }
-                        if (equipment.get("boots") != null) {
-                            livingEntity.getEquipment().setBoots(equipment.get("boots").getItemStack());
-                        }
-                        if (equipment.get("offhand") != null) {
-                            livingEntity.getEquipment().setItemInOffHand(equipment.get("offhand").getItemStack());
-                        }
+                }
+                else if (livingEntity instanceof Steerable steerable) {
+                    if (saddle != null) {
+                        steerable.setSaddle(saddle.getBukkitMaterial() == Material.SADDLE);
+                    }
+                }
+                else {
+                    if (hand != null) {
+                        livingEntity.getEquipment().setItemInMainHand(hand.getItemStack());
+                    }
+                    if (head != null) {
+                        livingEntity.getEquipment().setHelmet(head.getItemStack());
+                    }
+                    if (chest != null) {
+                        livingEntity.getEquipment().setChestplate(chest.getItemStack());
+                    }
+                    if (legs != null) {
+                        livingEntity.getEquipment().setLeggings(legs.getItemStack());
+                    }
+                    if (boots != null) {
+                        livingEntity.getEquipment().setBoots(boots.getItemStack());
+                    }
+                    if (offhand != null) {
+                        livingEntity.getEquipment().setItemInOffHand(offhand.getItemStack());
                     }
                 }
             }

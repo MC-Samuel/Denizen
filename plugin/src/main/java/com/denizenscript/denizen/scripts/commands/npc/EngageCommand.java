@@ -1,16 +1,16 @@
 package com.denizenscript.denizen.scripts.commands.npc;
 
-import com.denizenscript.denizen.objects.PlayerTag;
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
-import com.denizenscript.denizen.utilities.Settings;
 import com.denizenscript.denizen.objects.NPCTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
+import com.denizenscript.denizen.objects.PlayerTag;
+import com.denizenscript.denizen.utilities.Settings;
+import com.denizenscript.denizen.utilities.Utilities;
 import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
-import com.denizenscript.denizencore.objects.Argument;
 import com.denizenscript.denizencore.objects.core.DurationTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgDefaultText;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgLinear;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgName;
 import com.denizenscript.denizencore.utilities.CoreUtilities;
 import net.citizensnpcs.api.npc.NPC;
 
@@ -24,7 +24,7 @@ public class EngageCommand extends AbstractCommand {
         setSyntax("engage (<duration>) (player)");
         setRequiredArguments(0, 2);
         isProcedural = false;
-        setBooleansHandled("player");
+        autoCompile();
     }
 
     // <--[command]
@@ -72,36 +72,18 @@ public class EngageCommand extends AbstractCommand {
     // - flag player finished_quests:->:super_quest
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("duration")
-                    && arg.matchesArgumentType(DurationTag.class)) {
-                scriptEntry.addObject("duration", arg.asType(DurationTag.class));
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-        scriptEntry.defaultObject("duration", new DurationTag(0));
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("duration") @ArgLinear @ArgDefaultText("0s") DurationTag duration,
+                                   @ArgName("player") boolean player) {
         if (!Utilities.entryHasNPC(scriptEntry)) {
             throw new InvalidArgumentsRuntimeException("This command requires a linked NPC!");
         }
-        DurationTag duration = scriptEntry.getObjectTag("duration");
-        boolean linkedPlayer = scriptEntry.argAsBoolean("player");
         NPCTag npc = Utilities.getEntryNPC(scriptEntry);
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), npc, duration, db("player", linkedPlayer));
-        }
         if (duration.getSecondsAsInt() > 0) {
-            setEngaged(npc.getCitizen(), linkedPlayer ? Utilities.getEntryPlayer(scriptEntry) : null, duration.getSecondsAsInt());
+            setEngaged(npc.getCitizen(), player ? Utilities.getEntryPlayer(scriptEntry) : null, duration.getSecondsAsInt());
         }
         else {
-            setEngaged(npc.getCitizen(), linkedPlayer ? Utilities.getEntryPlayer(scriptEntry) : null, true);
+            setEngaged(npc.getCitizen(), player ? Utilities.getEntryPlayer(scriptEntry) : null, true);
         }
     }
 

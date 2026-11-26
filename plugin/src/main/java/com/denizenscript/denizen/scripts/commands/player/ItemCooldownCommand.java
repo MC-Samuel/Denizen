@@ -1,18 +1,16 @@
 package com.denizenscript.denizen.scripts.commands.player;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.MaterialTag;
-import com.denizenscript.denizen.objects.PlayerTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.objects.core.DurationTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 
-import java.util.ArrayList;
+import java.util.List;
 
 public class ItemCooldownCommand extends AbstractCommand {
 
@@ -21,6 +19,8 @@ public class ItemCooldownCommand extends AbstractCommand {
         setSyntax("itemcooldown [<material>|...] (duration:<duration>)");
         setRequiredArguments(1, 2);
         isProcedural = false;
+        addRemappedPrefixes("duration", "d");
+        autoCompile();
     }
 
     // <--[command]
@@ -56,43 +56,16 @@ public class ItemCooldownCommand extends AbstractCommand {
         }
     }
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("materials")
-                    && (arg.matchesArgumentType(MaterialTag.class)
-                    || arg.matchesArgumentType(ListTag.class))) {
-                scriptEntry.addObject("materials", arg.asType(ListTag.class).filter(MaterialTag.class, scriptEntry));
-            }
-            else if (!scriptEntry.hasObject("duration")
-                    && arg.matchesPrefix("d", "duration")
-                    && arg.matchesArgumentType(DurationTag.class)) {
-                scriptEntry.addObject("duration", arg.asType(DurationTag.class));
-            }
-            else {
-                arg.reportUnhandled();
-            }
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("material") @ArgLinear @ArgSubType(MaterialTag.class) List<MaterialTag> materials,
+                                   @ArgName("duration") @ArgPrefixed @ArgDefaultText("1s") DurationTag duration) {
+        if (!Utilities.entryHasPlayer(scriptEntry)) {
+            throw new InvalidArgumentsRuntimeException("Invalid linked player.");
         }
-        if (!scriptEntry.hasObject("materials")) {
-            throw new InvalidArgumentsException("Missing materials argument!");
-        }
-        scriptEntry.defaultObject("duration", new DurationTag(1));
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ArrayList<MaterialTag> materials = (ArrayList<MaterialTag>) scriptEntry.getObject("materials");
-        DurationTag duration = scriptEntry.getObjectTag("duration");
-        PlayerTag player = Utilities.getEntryPlayer(scriptEntry);
-        if (player == null) {
-            Debug.echoError("Invalid linked player.");
-            return;
-        }
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), db("materials", materials), duration);
-        }
+        Player player = Utilities.getEntryPlayer(scriptEntry).getPlayerEntity();
+        int durationInt = duration.getTicksAsInt();
         for (MaterialTag mat : materials) {
-            player.getPlayerEntity().setCooldown(mat.getMaterial(), duration.getTicksAsInt());
+            player.setCooldown(mat.getMaterial(), durationInt);
         }
     }
 }

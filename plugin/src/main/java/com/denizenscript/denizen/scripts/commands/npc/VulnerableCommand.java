@@ -1,12 +1,12 @@
 package com.denizenscript.denizen.scripts.commands.npc;
 
 import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ElementTag;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgDefaultText;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgName;
+import com.denizenscript.denizencore.scripts.commands.generator.ArgPrefixed;
 import net.citizensnpcs.api.npc.NPC;
 
 public class VulnerableCommand extends AbstractCommand {
@@ -16,6 +16,7 @@ public class VulnerableCommand extends AbstractCommand {
         setSyntax("vulnerable (state:{true}/false/toggle)");
         setRequiredArguments(0, 1);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -43,32 +44,18 @@ public class VulnerableCommand extends AbstractCommand {
     //
     // -->
 
-    enum Toggle {TRUE, FALSE, TOGGLE}
+    public enum State {TRUE, FALSE, TOGGLE}
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("action") && arg.matchesEnum(Toggle.class)) {
-                scriptEntry.addObject("action", arg.asElement());
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-        scriptEntry.defaultObject("action", new ElementTag("toggle"));
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("state") @ArgPrefixed @ArgDefaultText("true") State state) {
         if (!Utilities.entryHasNPC(scriptEntry)) {
-            throw new InvalidArgumentsException("This command requires a linked NPC!");
-        }
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        ElementTag action = scriptEntry.getElement("action");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), Utilities.getEntryNPC(scriptEntry), action);
+            throw new InvalidArgumentsRuntimeException("This command requires a linked NPC!");
         }
         NPC npc = Utilities.getEntryNPC(scriptEntry).getCitizen();
-        Toggle toggle = Toggle.valueOf(action.asString().toUpperCase());
-        npc.setProtected(!(toggle == Toggle.TOGGLE ? npc.isProtected() : action.asBoolean()));
+        switch (state) {
+            case TRUE -> npc.setProtected(true);
+            case FALSE -> npc.setProtected(false);
+            case TOGGLE -> npc.setProtected(!npc.isProtected());
+        }
     }
 }

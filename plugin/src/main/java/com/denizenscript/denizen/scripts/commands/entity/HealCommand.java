@@ -1,17 +1,14 @@
 package com.denizenscript.denizen.scripts.commands.entity;
 
-import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizen.objects.EntityTag;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizen.utilities.Utilities;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.objects.core.ElementTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import org.bukkit.attribute.Attribute;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 public class HealCommand extends AbstractCommand {
@@ -21,6 +18,7 @@ public class HealCommand extends AbstractCommand {
         setSyntax("heal (<#.#>) ({player}/<entity>|...)");
         setRequiredArguments(0, 2);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -53,80 +51,31 @@ public class HealCommand extends AbstractCommand {
     // - heal <[someplayer]>
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-
-        boolean specified_targets = false;
-
-        for (Argument arg : scriptEntry) {
-
-            if (!scriptEntry.hasObject("amount")
-                    && arg.matchesFloat()) {
-                scriptEntry.addObject("amount", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("entities")
-                    && arg.matchesArgumentType(ListTag.class)) {
-                // Entity arg
-                scriptEntry.addObject("entities", arg.asType(ListTag.class).filter(EntityTag.class, scriptEntry));
-                specified_targets = true;
-            }
-            else if (!scriptEntry.hasObject("entities")
-                    && arg.matchesArgumentType(EntityTag.class)) {
-                // Entity arg
-                scriptEntry.addObject("entities", Collections.singletonList(arg.asType(EntityTag.class)));
-                specified_targets = true;
-            }
-            else {
-                arg.reportUnhandled();
-            }
-        }
-
-        if (!scriptEntry.hasObject("amount")) {
-            scriptEntry.addObject("amount", new ElementTag(-1));
-        }
-
-        if (!specified_targets) {
-            List<EntityTag> entities = new ArrayList<>();
-            if (Utilities.getEntryPlayer(scriptEntry) != null) {
-                entities.add(Utilities.getEntryPlayer(scriptEntry).getDenizenEntity());
-            }
-            else if (Utilities.getEntryNPC(scriptEntry) != null) {
-                entities.add(Utilities.getEntryNPC(scriptEntry).getDenizenEntity());
-            }
-            else {
-                throw new InvalidArgumentsException("No valid target entities found.");
-            }
-            scriptEntry.addObject("entities", entities);
-        }
-
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        List<EntityTag> entities = (List<EntityTag>) scriptEntry.getObject("entities");
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("amount") @ArgLinear @ArgDefaultText("-1") ElementTag amount,
+                                   @ArgName("entities") @ArgLinear @ArgDefaultNull @ArgSubType(EntityTag.class) List<EntityTag> entities) {
         if (entities == null) {
-            return;
+            if (Utilities.entryHasPlayer(scriptEntry)) {
+                entities = List.of(Utilities.getEntryPlayer(scriptEntry).getDenizenEntity());
+            }
+            else if (Utilities.entryHasNPC(scriptEntry)) {
+                entities = List.of(Utilities.getEntryNPC(scriptEntry).getDenizenEntity());
+            }
+            else {
+                throw new InvalidArgumentsRuntimeException("No valid target entities found.");
+            }
         }
-        ElementTag amountelement = scriptEntry.getElement("amount");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), amountelement, db("entities", entities));
-        }
-        if (amountelement.asDouble() == -1) {
+        if (amount.asDouble() == -1) {
             for (EntityTag entity : entities) {
                 if (entity.isLivingEntity()) {
-                    entity.getLivingEntity().setHealth(entity.getLivingEntity().getMaxHealth());
+                    entity.getLivingEntity().setHealth(entity.getLivingEntity().getAttribute(Attribute.MAX_HEALTH).getValue());
                 }
             }
         }
         else {
-            double amount = amountelement.asDouble();
+            double doubleAmount = amount.asDouble();
             for (EntityTag entity : entities) {
-                if (entity.getLivingEntity().getHealth() + amount < entity.getLivingEntity().getMaxHealth()) {
-                    entity.getLivingEntity().setHealth(entity.getLivingEntity().getHealth() + amount);
-                }
-                else {
-                    entity.getLivingEntity().setHealth(entity.getLivingEntity().getMaxHealth());
-                }
+                entity.getLivingEntity().setHealth(Math.min(entity.getLivingEntity().getHealth() + doubleAmount, entity.getLivingEntity().getAttribute(Attribute.MAX_HEALTH).getValue()));
             }
         }
     }

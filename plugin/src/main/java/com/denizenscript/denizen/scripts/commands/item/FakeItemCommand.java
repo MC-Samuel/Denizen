@@ -8,22 +8,15 @@ import com.denizenscript.denizen.utilities.command.TabCompleteHelper;
 import com.denizenscript.denizen.utilities.inventory.InventoryViewUtil;
 import com.denizenscript.denizen.utilities.inventory.SlotHelper;
 import com.denizenscript.denizencore.DenizenCore;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
-import com.denizenscript.denizencore.objects.Argument;
+import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
 import com.denizenscript.denizencore.objects.core.DurationTag;
-import com.denizenscript.denizencore.objects.core.ElementTag;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
 import com.denizenscript.denizencore.utilities.scheduling.OneTimeSchedulable;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.CraftingInventory;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryView;
-import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.*;
 
-import java.util.Collections;
 import java.util.List;
 
 public class FakeItemCommand extends AbstractCommand {
@@ -33,7 +26,7 @@ public class FakeItemCommand extends AbstractCommand {
         setSyntax("fakeitem [<item>|...] [slot:<slot>] (duration:<duration>) (players:<player>|...) (raw)");
         setRequiredArguments(2, 5);
         isProcedural = false;
-        setBooleansHandled("raw");
+        autoCompile();
     }
 
     // <--[command]
@@ -76,58 +69,23 @@ public class FakeItemCommand extends AbstractCommand {
         TabCompleteHelper.tabCompleteItems(tab);
     }
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("slot")
-                    && arg.matchesPrefix("slot")) {
-                scriptEntry.addObject("slot", arg.asElement());
-            }
-            else if (!scriptEntry.hasObject("duration")
-                    && arg.matchesPrefix("duration")
-                    && arg.matchesArgumentType(DurationTag.class)) {
-                scriptEntry.addObject("duration", arg.asType(DurationTag.class));
-            }
-            else if (!scriptEntry.hasObject("item")
-                    && arg.matchesArgumentList(ItemTag.class)) {
-                scriptEntry.addObject("item", arg.asType(ListTag.class).filter(ItemTag.class, scriptEntry));
-            }
-            else if (!scriptEntry.hasObject("players")
-                    && arg.matchesArgumentList(PlayerTag.class)
-                    && arg.matchesPrefix("players")) {
-                scriptEntry.addObject("players", arg.asType(ListTag.class).filter(PlayerTag.class, scriptEntry));
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("items") @ArgLinear @ArgSubType(ItemTag.class) List<ItemTag> items,
+                                   @ArgName("slot") @ArgPrefixed String stSlot,
+                                   @ArgName("duration") @ArgPrefixed @ArgDefaultText("0s") DurationTag duration,
+                                   @ArgName("players") @ArgPrefixed @ArgDefaultNull @ArgSubType(PlayerTag.class) List<PlayerTag> players,
+                                   @ArgName("raw") boolean raw) {
+        if (players == null) {
+            if (Utilities.entryHasPlayer(scriptEntry)) {
+                players = List.of(Utilities.getEntryPlayer(scriptEntry));
             }
             else {
-                arg.reportUnhandled();
+                throw new InvalidArgumentsRuntimeException("Must specify a player!");
             }
         }
-        if (!scriptEntry.hasObject("item")) {
-            throw new InvalidArgumentsException("Must specify a valid item to fake!");
-        }
-        if (!scriptEntry.hasObject("slot")) {
-            throw new InvalidArgumentsException("Must specify a valid slot!");
-        }
-        scriptEntry.defaultObject("duration", new DurationTag(0))
-                .defaultObject("players", Collections.singletonList(Utilities.getEntryPlayer(scriptEntry)));
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        boolean raw = scriptEntry.argAsBoolean("raw");
-        List<ItemTag> items = (List<ItemTag>) scriptEntry.getObject("item");
-        final ElementTag elSlot = scriptEntry.getElement("slot");
-        DurationTag duration = scriptEntry.getObjectTag("duration");
-        final List<PlayerTag> players = (List<PlayerTag>) scriptEntry.getObject("players");
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), db("items", items), elSlot, duration, db("players", players), db("raw", raw));
-        }
-        if (players.size() == 0) {
-            return;
-        }
-        int slot = SlotHelper.nameToIndex(elSlot.asString(), players.get(0).getPlayerEntity());
+        int slot = SlotHelper.nameToIndex(stSlot, players.get(0).getPlayerEntity());
         if (slot == -1) {
-            Debug.echoError(scriptEntry, "The input '" + elSlot.asString() + "' is not a valid slot!");
-            return;
+            throw new InvalidArgumentsRuntimeException("The slot '" + stSlot +"' is not valid!");
         }
         for (ItemTag item : items) {
             if (item == null) {

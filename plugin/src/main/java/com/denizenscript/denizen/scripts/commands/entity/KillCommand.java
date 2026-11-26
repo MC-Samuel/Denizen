@@ -2,13 +2,11 @@ package com.denizenscript.denizen.scripts.commands.entity;
 
 import com.denizenscript.denizen.objects.EntityTag;
 import com.denizenscript.denizen.utilities.Utilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
-import com.denizenscript.denizencore.exceptions.InvalidArgumentsException;
 import com.denizenscript.denizencore.exceptions.InvalidArgumentsRuntimeException;
-import com.denizenscript.denizencore.objects.Argument;
-import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
+import com.denizenscript.denizencore.scripts.commands.generator.*;
+import com.denizenscript.denizencore.utilities.debugging.Debug;
 import org.bukkit.entity.LivingEntity;
 
 import java.util.List;
@@ -20,6 +18,7 @@ public class KillCommand extends AbstractCommand {
         setSyntax("kill ({player}/<entity>|...)");
         setRequiredArguments(0, 1);
         isProcedural = false;
+        autoCompile();
     }
 
     // <--[command]
@@ -53,28 +52,15 @@ public class KillCommand extends AbstractCommand {
     // - kill <player.location.find_entities[monster].within[10]>
     // -->
 
-    @Override
-    public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        for (Argument arg : scriptEntry) {
-            if (!scriptEntry.hasObject("entities")
-                    && arg.matchesArgumentList(EntityTag.class)) {
-                scriptEntry.addObject("entities", arg.asType(ListTag.class).filter(EntityTag.class, scriptEntry));
+    public static void autoExecute(ScriptEntry scriptEntry,
+                                   @ArgName("entities") @ArgLinear @ArgDefaultNull @ArgSubType(EntityTag.class) List<EntityTag> entities) {
+        if (entities == null) {
+            if (Utilities.entryHasPlayer(scriptEntry)) {
+                entities = List.of(Utilities.getEntryPlayer(scriptEntry).getDenizenEntity());
             }
             else {
-                arg.reportUnhandled();
+                throw new InvalidArgumentsRuntimeException("Missing entity target input!");
             }
-        }
-        scriptEntry.defaultObject("entities", Utilities.entryDefaultEntityList(scriptEntry, true));
-    }
-
-    @Override
-    public void execute(ScriptEntry scriptEntry) {
-        List<EntityTag> entities = (List<EntityTag>) scriptEntry.getObject("entities");
-        if (entities == null) {
-            throw new InvalidArgumentsRuntimeException("Missing entity target input");
-        }
-        if (scriptEntry.dbCallShouldDebug()) {
-            Debug.report(scriptEntry, getName(), db("entities", entities));
         }
         for (EntityTag entity : entities) {
             if (!entity.isLivingEntity()) {
