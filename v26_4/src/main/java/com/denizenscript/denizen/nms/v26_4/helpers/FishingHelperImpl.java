@@ -5,7 +5,6 @@ import com.denizenscript.denizencore.utilities.ReflectionHelper;
 import com.denizenscript.denizencore.utilities.debugging.Debug;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -20,7 +19,6 @@ import org.bukkit.Location;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftFishHook;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
-import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.CreatureSpawnEvent;
@@ -43,8 +41,8 @@ public class FishingHelperImpl implements FishingHelper {
                 float f1 = 0.1F - i * 0.025F - (float) j * 0.01F;
                 float f2 = 0.05F + i * 0.01F - (float) j * 0.01F;
 
-                f1 = Mth.clamp(f1, 0.0F, 1.0F);
-                f2 = Mth.clamp(f2, 0.0F, 1.0F);
+                f1 = Math.clamp(f1, 0.0F, 1.0F);
+                f2 = Math.clamp(f2, 0.0F, 1.0F);
                 if (f < f1) {
                     yield catchRandomJunk(nmsHook);
                 }
